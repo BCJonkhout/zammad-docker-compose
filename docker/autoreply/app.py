@@ -980,9 +980,7 @@ class AutoreplyService:
         ticket_title = str(ticket.get("title") or source_article.get("subject") or "").strip()
         customer_message = html_to_text(str(source_article.get("body") or ""))
         language = detect_language(f"{ticket_title}\n{customer_message}")
-        results = self._retrieve(ticket_title=ticket_title, customer_message=customer_message)
-        customer_email = parseaddr(str(source_article.get("from") or ""))[1].strip().lower()
-        results = self._gated_product_docs(customer_email=customer_email, ticket_title=ticket_title, customer_message=customer_message, language=language) + results
+        results = self._retrieve_with_gated_docs(source_article=source_article, ticket_title=ticket_title, customer_message=customer_message, language=language)
 
         decision = self._decide(ticket_title=ticket_title, customer_message=customer_message, language=language, results=results)
         self._submit_triage_shadow(
@@ -1474,6 +1472,12 @@ class AutoreplyService:
             if not result.public_url and result.api_url:
                 result.public_url = self._fallback_public_url()
         return selected
+
+    def _retrieve_with_gated_docs(self, *, source_article: dict[str, Any], ticket_title: str, customer_message: str, language: str) -> list[SearchResult]:
+        """KB-treffers, met de afgeschermde productpagina's van de afzender (From van het klantartikel) vooraan."""
+        results = self._retrieve(ticket_title=ticket_title, customer_message=customer_message)
+        customer_email = parseaddr(str(source_article.get("from") or ""))[1].strip().lower()
+        return self._gated_product_docs(customer_email=customer_email, ticket_title=ticket_title, customer_message=customer_message, language=language) + results
 
     def _gated_product_docs(self, *, customer_email: str, ticket_title: str, customer_message: str, language: str) -> list[SearchResult]:
         """Afgeschermde productpagina's (MAIA) vóór de KB-treffers, alleen voor een klant van een org met dat product."""

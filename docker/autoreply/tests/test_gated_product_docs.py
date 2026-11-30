@@ -77,3 +77,21 @@ def test_client_drops_non_docs_urls(monkeypatch):
 
 def PlatformDocsClientNoToken():
     return app.PlatformDocsClient("https://x", lambda: "").search(email="a@b.c", query="q", language="nl")
+
+
+def test_from_address_of_customer_article_feeds_the_gate_and_pages_come_first():
+    """Audit A4: het From-adres van het klantartikel gaat naar de gate, en de treffers staan vóór de KB."""
+    docs = FakeDocs([{"title": "Afletteren", "url": "https://docs.prudai.com/maia/afletteren", "snippet": "s"}])
+    service = _service(docs)
+    kb = app.SearchResult(translation_id=1, kb_id=1, locale="nl-nl", title="KB", subtitle="", public_url="https://support.prudai.com/x", api_url="", preview="")
+    service._retrieve = lambda **_: [kb]
+    results = service._retrieve_with_gated_docs(source_article={"from": "Klant Naam <Klant@Maia.Test>"}, ticket_title="t", customer_message="vraag", language="nl")
+    assert docs.calls[0]["email"] == "klant@maia.test"
+    assert [r.title for r in results] == ["Afletteren", "KB"]
+
+
+def test_process_ticket_uses_the_gated_retrieval():
+    import inspect
+    source = inspect.getsource(app.AutoreplyService.process_ticket)
+    assert "self._retrieve_with_gated_docs(source_article=source_article," in source
+    assert "self._retrieve(" not in source
