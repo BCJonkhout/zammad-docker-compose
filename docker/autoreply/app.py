@@ -10,6 +10,7 @@ import smtplib
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.utils import parseaddr
 from html import escape, unescape
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -569,6 +570,41 @@ class SearchResult:
     body_html: str = ""
 
 
+class PlatformDocsClient:
+    """Afgeschermde productdocs (nu MAIA) voor de organisatie van de ticketklant (Beau 30-11-2026).
+
+    platform-backend koppelt het e-mailadres aan actieve Prudai-gebruikers en geeft alleen de afgeschermde
+    pagina's van producten die die organisatie heeft. Niet geconfigureerd, onbekend adres of een fout: niets
+    (de openbare Zammad-KB blijft de enige bron, zoals voorheen).
+    """
+
+    def __init__(self, url: str, token_reader: Callable[[], str]) -> None:
+        self.url = url
+        self.token_reader = token_reader
+
+    @classmethod
+    def from_env(cls) -> "PlatformDocsClient | None":
+        url = str(os.getenv("PLATFORM_SUPPORT_DOCS_URL") or "").strip()
+        token_file = str(os.getenv("PLATFORM_SUPPORT_DOCS_TOKEN_FILE") or "").strip()
+        if not url or not token_file:
+            return None
+        return cls(url, lambda: read_secret_if_exists(token_file))
+
+    def search(self, *, email: str, query: str, language: str) -> list[dict[str, Any]]:
+        token = self.token_reader()
+        if not token or not email:
+            return []
+        response = requests.post(
+            self.url,
+            json={"email": email, "query": clip(query, 2000), "language": language if language in ("nl", "en") else "nl", "limit": 3},
+            headers={"x-support-docs-token": token, "content-type": "application/json"},
+            timeout=20,
+        )
+        response.raise_for_status()
+        matches = (response.json() or {}).get("data", response.json() or {}).get("matches") or []
+        return [m for m in matches if isinstance(m, dict) and str(m.get("url") or "").startswith("https://docs.prudai.com/")]
+
+
 class ZammadClient:
     def __init__(self, base_url: str, token: str, token_reader: Callable[[], str] | None = None) -> None:
         self.base_url = base_url.rstrip("/")
@@ -883,6 +919,8 @@ class AutoreplyService:
         )
         # Shadow-only decision model next to the LLM triage; off by default.
         self.triage_shadow = TriageShadow.from_env()
+        # Afgeschermde productdocs (MAIA) voor klanten van een organisatie met dat product; None = uit.
+        self.platform_docs = PlatformDocsClient.from_env()
 
     def is_authorized(self, header_value: str | None) -> bool:
         # ZAM-7: constant-time compare so the bearer check leaks no timing
@@ -943,6 +981,8 @@ class AutoreplyService:
         customer_message = html_to_text(str(source_article.get("body") or ""))
         language = detect_language(f"{ticket_title}\n{customer_message}")
         results = self._retrieve(ticket_title=ticket_title, customer_message=customer_message)
+        customer_email = parseaddr(str(source_article.get("from") or ""))[1].strip().lower()
+        results = self._gated_product_docs(customer_email=customer_email, ticket_title=ticket_title, customer_message=customer_message, language=language) + results
 
         decision = self._decide(ticket_title=ticket_title, customer_message=customer_message, language=language, results=results)
         self._submit_triage_shadow(
@@ -1434,6 +1474,38 @@ class AutoreplyService:
             if not result.public_url and result.api_url:
                 result.public_url = self._fallback_public_url()
         return selected
+
+    def _gated_product_docs(self, *, customer_email: str, ticket_title: str, customer_message: str, language: str) -> list[SearchResult]:
+        """Afgeschermde productpagina's (MAIA) vóór de KB-treffers, alleen voor een klant van een org met dat product."""
+        if self.platform_docs is None or "@" not in customer_email:
+            return []
+        try:
+            matches = self.platform_docs.search(
+                email=customer_email,
+                query=f"{ticket_title}\n{customer_message}",
+                language=language,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail closed: alleen de openbare KB
+            LOGGER.warning("Gated product docs unavailable: %s", type(exc).__name__)
+            return []
+        results: list[SearchResult] = []
+        for index, match in enumerate(matches[:3]):
+            body = str(match.get("markdown") or match.get("snippet") or "")
+            results.append(
+                SearchResult(
+                    translation_id=-(index + 1),
+                    kb_id=0,
+                    locale="nl-nl" if language != "en" else "en-us",
+                    title=str(match.get("title") or "Prudai documentatie"),
+                    subtitle="",
+                    public_url=str(match.get("section_url") or match.get("url") or ""),
+                    api_url="",
+                    preview=clip(str(match.get("snippet") or ""), 500),
+                    body_html=escape(body),
+                )
+            )
+        LOGGER.info("Gated product docs: %d page(s)", len(results))
+        return results
 
     def _absolute_public_url(self, value: str) -> str:
         if not value:
