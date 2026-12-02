@@ -20,38 +20,13 @@ read_env_file_value() {
   sed -n "s/^${key}=//p" "${file_path}" | head -n 1
 }
 
-discover_sendgrid_api_key() {
-  local candidate key
-
-  if [[ -n "${SENDGRID_API_KEY:-}" ]]; then
-    printf '%s' "${SENDGRID_API_KEY}"
+discover_mailroute_password() {
+  # Zammad mailt via de centrale mailroute (Beau 02-12-2026: "Ik wil Sendgrid helemaal weg"); geen SendGrid meer.
+  if [[ -n "${MAILROUTE_SMTP_PASSWORD:-}" ]]; then
+    printf '%s' "${MAILROUTE_SMTP_PASSWORD}"
     return 0
   fi
-
-  if [[ -n "${SENDGRID_KEY:-}" ]]; then
-    printf '%s' "${SENDGRID_KEY}"
-    return 0
-  fi
-
-  for candidate in \
-    "${ROOT_DIR}/.env.local" \
-    "/root/platform-backend/.env" \
-    "/root/Prudai/odoo-careers/.env"
-  do
-    key="$(read_env_file_value "${candidate}" "SENDGRID_API_KEY" || true)"
-    if [[ -n "${key}" ]]; then
-      printf '%s' "${key}"
-      return 0
-    fi
-
-    key="$(read_env_file_value "${candidate}" "SENDGRID_KEY" || true)"
-    if [[ -n "${key}" ]]; then
-      printf '%s' "${key}"
-      return 0
-    fi
-  done
-
-  return 1
+  /root/bin/bao-get --raw mailroute ZAMMAD_SMTP_PASSWORD 2>/dev/null
 }
 
 ensure_secret_file() {
@@ -96,23 +71,24 @@ wait_for_rails() {
 
 wait_for_rails
 
-sendgrid_api_key="$(discover_sendgrid_api_key || true)"
+mailroute_smtp_password="$(discover_mailroute_password || true)"
 docs_sync_service_email="${DOCS_SYNC_SERVICE_EMAIL:-docs-sync@support.prudai.com}"
 autoreply_service_email="${AUTOREPLY_SERVICE_EMAIL:-ai-agent@support.prudai.com}"
 autoreply_webhook_token_path="${ROOT_DIR}/secrets/autoreply-webhook.token"
 prudai_chat_webhook_token_path="${ROOT_DIR}/secrets/prudai-chat-webhook.token"
 prudai_chat_webhook_url="${PRUDAI_CHAT_WEBHOOK_URL:-https://api.prudai.com/support/zammad/webhook}"
-sendgrid_api_key_path="${ROOT_DIR}/secrets/sendgrid-api.key"
+mailroute_smtp_password_path="${ROOT_DIR}/secrets/mailroute-smtp.key"
 
 ensure_secret_file "${autoreply_webhook_token_path}"
 autoreply_webhook_bearer_token="$(<"${autoreply_webhook_token_path}")"
 ensure_secret_file "${prudai_chat_webhook_token_path}"
 prudai_chat_webhook_bearer_token="$(<"${prudai_chat_webhook_token_path}")"
 
-if [[ -n "${sendgrid_api_key}" ]]; then
-  write_secret_file "${sendgrid_api_key_path}" "${sendgrid_api_key}"
+rm -f "${ROOT_DIR}/secrets/sendgrid-api.key"
+if [[ -n "${mailroute_smtp_password}" ]]; then
+  write_secret_file "${mailroute_smtp_password_path}" "${mailroute_smtp_password}"
 else
-  rm -f "${sendgrid_api_key_path}"
+  rm -f "${mailroute_smtp_password_path}"
 fi
 
 if [[ -f "${logo_source_path}" ]]; then
@@ -131,7 +107,7 @@ raw_output="$(
     -e PRUDAI_CHAT_WEBHOOK_BEARER_TOKEN="${prudai_chat_webhook_bearer_token}" \
     -e PRUDAI_PLATFORM_TOKEN_ROTATE="${PRUDAI_PLATFORM_TOKEN_ROTATE:-}" \
     -e DOCS_SYNC_SERVICE_EMAIL="${docs_sync_service_email}" \
-    -e SENDGRID_API_KEY="${sendgrid_api_key}" \
+    -e MAILROUTE_SMTP_PASSWORD="${mailroute_smtp_password}" \
     -e ZAMMAD_BOOTSTRAP_ADMIN_EMAIL="${ZAMMAD_BOOTSTRAP_ADMIN_EMAIL}" \
     -e ZAMMAD_FQDN="${ZAMMAD_FQDN}" \
     -e ZAMMAD_SHARED_ORGANIZATION_IDS="${ZAMMAD_SHARED_ORGANIZATION_IDS:-}" \
@@ -299,7 +275,7 @@ docs_sync_email = ENV.fetch('DOCS_SYNC_SERVICE_EMAIL')
 autoreply_email = ENV.fetch('AUTOREPLY_SERVICE_EMAIL')
 autoreply_webhook_bearer_token = ENV.fetch('AUTOREPLY_WEBHOOK_BEARER_TOKEN')
 bootstrap_admin_email = ENV.fetch('ZAMMAD_BOOTSTRAP_ADMIN_EMAIL')
-sendgrid_api_key = ENV.fetch('SENDGRID_API_KEY', '').strip
+mailroute_smtp_password = ENV.fetch('MAILROUTE_SMTP_PASSWORD', '').strip
 
 users_group = Group.find_by!(name: 'Users')
 support_group = Group.find_or_initialize_by(name: 'Support')
@@ -521,17 +497,18 @@ end
 Setting.set('notification_sender', '"Prudai Support" <support@prudai.com>')
 
 smtp_configured = false
-unless sendgrid_api_key.empty?
+unless mailroute_smtp_password.empty?
+  # mailroute:2525 op zammad_default (intern, zonder TLS); mailroute stuurt door naar Lettermint/M365.
   Service::System::SetEmailNotificationConfiguration
     .new(
       adapter: 'smtp',
       new_configuration: {
-        host:                 'smtp.sendgrid.net',
-        port:                 587,
-        user:                 'apikey',
-        password:             sendgrid_api_key,
-        enable_starttls_auto: true,
-        ssl_verify:           true
+        host:                 'mailroute',
+        port:                 2525,
+        user:                 'zammad',
+        password:             mailroute_smtp_password,
+        enable_starttls_auto: false,
+        ssl_verify:           false
       }
     )
     .execute

@@ -904,10 +904,14 @@ class AutoreplyService:
             model=getenv("LITELLM_MODEL", "gemini-support"),
         )
         self.webhook_token = read_secret("ZAMMAD_AUTOREPLY_WEBHOOK_TOKEN_FILE")
-        self.sendgrid_api_key = (
-            read_secret_if_exists(os.getenv("SENDGRID_API_KEY_FILE", "/run/prudai-secrets/sendgrid-api.key"))
-            or str(os.getenv("SENDGRID_API_KEY") or "").strip()
+        # Escalatiemail via de centrale mailroute (Beau 02-12-2026: "Ik wil Sendgrid helemaal weg"), niet via SendGrid.
+        self.mail_smtp_password = (
+            read_secret_if_exists(os.getenv("MAIL_SMTP_PASSWORD_FILE", "/run/prudai-secrets/mailroute-smtp.key"))
+            or str(os.getenv("MAIL_SMTP_PASSWORD") or "").strip()
         )
+        self.mail_smtp_host = str(os.getenv("MAIL_SMTP_HOST") or "mailroute").strip()
+        self.mail_smtp_port = int(os.getenv("MAIL_SMTP_PORT") or 2525)
+        self.mail_smtp_user = str(os.getenv("MAIL_SMTP_USER") or "zammad").strip()
         self.support_escalation_recipients = [
             item.strip()
             for item in str(os.getenv("SUPPORT_ESCALATION_EMAIL_TO", "support@prudai.com")).split(",")
@@ -1285,8 +1289,8 @@ class AutoreplyService:
         if not self.support_escalation_recipients:
             LOGGER.warning("Skipping escalation email for ticket %s because no recipients are configured.", ticket_id)
             return False
-        if not self.sendgrid_api_key:
-            raise RuntimeError("Escalation email requested but SENDGRID_API_KEY is not configured.")
+        if not self.mail_smtp_password:
+            raise RuntimeError("Escalation email requested but the mailroute SMTP password is not configured.")
 
         ticket_number = str(ticket.get("number") or ticket_id)
         ticket_title = str(ticket.get("title") or source_article.get("subject") or f"Ticket {ticket_number}").strip()
@@ -1337,10 +1341,10 @@ class AutoreplyService:
         message.set_content(text_body)
         message.add_alternative(html_body, subtype="html")
 
-        context = ssl.create_default_context()
-        with smtplib.SMTP("smtp.sendgrid.net", 587, timeout=REQUEST_TIMEOUT) as smtp:
-            smtp.starttls(context=context)
-            smtp.login("apikey", self.sendgrid_api_key)
+        with smtplib.SMTP(self.mail_smtp_host, self.mail_smtp_port, timeout=REQUEST_TIMEOUT) as smtp:
+            if self.mail_smtp_port == 587:  # alleen een externe relay; mailroute:2525 is intern zonder TLS
+                smtp.starttls(context=ssl.create_default_context())
+            smtp.login(self.mail_smtp_user, self.mail_smtp_password)
             smtp.send_message(message)
 
         LOGGER.info(

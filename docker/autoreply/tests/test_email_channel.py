@@ -96,7 +96,7 @@ def test_escalation_notice_carries_loop_headers(app, monkeypatch):
             sent.append(message)
 
     monkeypatch.setattr(app.smtplib, "SMTP", _SMTP)
-    monkeypatch.setattr(app.SERVICE, "sendgrid_api_key", "test-key")
+    monkeypatch.setattr(app.SERVICE, "mail_smtp_password", "test-key")
     assert app.SERVICE._notify_support_of_escalation(
         ticket={"number": "59999", "title": SUBJECT}, ticket_id=1, article_id=2, source_article={"from": "k@example.org", "body": "x"}
     )

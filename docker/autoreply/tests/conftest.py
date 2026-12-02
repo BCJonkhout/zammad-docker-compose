@@ -34,7 +34,7 @@ _TEST_ENV = {
     "LITELLM_BASE_URL": "http://litellm.test:4000/v1",
     "LITELLM_MASTER_KEY": "test-litellm-key",
     "LITELLM_MODEL": "test-model",
-    "SENDGRID_API_KEY_FILE": str(_SECRET_DIR / "missing-sendgrid.key"),
+    "MAIL_SMTP_PASSWORD_FILE": str(_SECRET_DIR / "missing-mailroute.key"),
 }
 for _key, _value in _TEST_ENV.items():
     os.environ.setdefault(_key, _value)

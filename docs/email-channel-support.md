@@ -22,7 +22,7 @@ Doel: support@prudai.com wordt een echt kanaal.
 
 | Wat | Stand |
 |---|---|
-| Zammad-kanalen | alleen `Email::Notification` (SendGrid, afzender `"Prudai Support" <support@prudai.com>`) |
+| Zammad-kanalen | alleen `Email::Notification` (mailroute → Lettermint sinds 02-12-2026, afzender `"Prudai Support" <support@prudai.com>`) |
 | Zammad-config | 1 groep (`Users`) zonder e-mailadres; 0 e-mailadressen; 0 postmasterfilters; handtekening `default`; seed-trigger `customer notification (on owner change)` staat **uit** |
 | AI-triggers | `prudai ai first response …` en `… follow-up …` staan aan, op artikeltypes 1 (email), 5 (phone), 11 (web), afzender Customer |
 | support@ in M365 | gedeelde mailbox (Full Access + Send As: Beau, Geert). Inbox: 37 berichten, alle 37 ongelezen, maart t/m oktober 2026. 19 daarvan komen van support@ zelf (de AI-escalatiemails van de autoreply), 5 van eigen medewerkers, 12 van buiten, 1 systeemmail |
