@@ -1,24 +1,29 @@
 # Vertex-verwerking blijft in de EU (Beau 06-10-2026; Data Pro Statement art. 5):
 # beide modellen lopen via de jurisdictionele multiregio `eu` (.rep.-host).
 # Nooit terug naar `global`: die mag overal ter wereld verwerken.
+# Beau 04-12-2026: geen Gemini Flash meer (guard: docker/autoreply/tests/test_litellm_models.py).
+# Primair Gemini 4 Hydrogen (SOTA, standaard denkniveau: 3,5-8,7 s per ticket, ruim binnen de
+# 60 s van de autoreply); terugval Gemini 3.1 Flash-Lite (kleiner model, zelfde EU-host).
+# Gemeten 04-12-2026 op synthetische tickets: Hydrogen zet de prompt-injectie-casus op escalate
+# (3/3), Flash-Lite op handoff (3/3): daarom blijft Lite alleen de terugval.
 model_list:
   - model_name: gemini-support
     litellm_params:
-      model: vertex_ai/gemini-3.6-flash
+      model: vertex_ai/gemini-4-hydrogen
       vertex_project: os.environ/VERTEXAI_PROJECT_ID
       vertex_location: os.environ/VERTEXAI_LOCATION
       # EU-multiregio, vast: LiteLLM bouwt voor "eu" anders de niet-bestaande
       # host eu-aiplatform.googleapis.com. Pad = project/locatie/model.
-      api_base: https://aiplatform.eu.rep.googleapis.com/v1/projects/prudai/locations/eu/publishers/google/models/gemini-3.6-flash
+      api_base: https://aiplatform.eu.rep.googleapis.com/v1/projects/prudai/locations/eu/publishers/google/models/gemini-4-hydrogen
       vertex_credentials: /etc/secrets/prudai-a6715982179f.json
   - model_name: gemini-support-fallback
     litellm_params:
-      model: vertex_ai/gemini-3.5-flash
+      model: vertex_ai/gemini-3.1-flash-lite
       vertex_project: os.environ/VERTEXAI_PROJECT_ID
       vertex_location: os.environ/VERTEXAI_LOCATION
       # EU-multiregio, vast: LiteLLM bouwt voor "eu" anders de niet-bestaande
       # host eu-aiplatform.googleapis.com. Pad = project/locatie/model.
-      api_base: https://aiplatform.eu.rep.googleapis.com/v1/projects/prudai/locations/eu/publishers/google/models/gemini-3.5-flash
+      api_base: https://aiplatform.eu.rep.googleapis.com/v1/projects/prudai/locations/eu/publishers/google/models/gemini-3.1-flash-lite
       vertex_credentials: /etc/secrets/prudai-a6715982179f.json
 
 router_settings:
