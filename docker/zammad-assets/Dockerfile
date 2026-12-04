@@ -7,7 +7,7 @@ USER root
 # fail the build when the minimum revision is not installed.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade nginx nginx-common \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' nginx)" ge 1.26.3-3+deb13u11 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' nginx)" ge 1.26.3-3+deb13u12 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chown=zammad:zammad prudai-support.css /opt/zammad/app/assets/stylesheets/custom/prudai-support.css
