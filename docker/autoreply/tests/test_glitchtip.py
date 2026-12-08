@@ -7,7 +7,7 @@ from pathlib import Path
 from prudai_glitchtip import before_send, init_sdk
 
 MODULE = Path(__file__).resolve().parents[1] / "prudai_glitchtip.py"
-CANON = "8380e70875d5646436c1e71ee8eb4bbbdd5a7c4516f1272e400ef6f3da36d5a6"
+CANON = "3201fc7a873b6972fd1a55eaa597eb070f7f0695669a9734aa068790a5a94c6d"
 
 
 def test_zonder_dsn_blijft_de_dienst_draaien(monkeypatch):

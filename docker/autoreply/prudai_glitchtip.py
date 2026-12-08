@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import ipaddress
 import json
 import os
 import re
@@ -58,7 +59,8 @@ _BEKENDE_HOSTS = re.compile(
     r"(?:^|\.)(?:prudai\.(?:com|nl)|googleapis\.com|google\.com|microsoft\.com|microsoftonline\.com|exactonline\.nl|"
     r"loket\.nl|github\.com|githubusercontent\.com|slack\.com|stripe\.com|sendgrid\.(?:com|net)|lettermint\.co|"
     r"hetzner\.(?:com|cloud)|your-objectstorage\.com|vercel\.(?:com|app)|transip\.nl|moneybird\.com|kvk\.nl|tavily\.com|"
-    r"overheid\.nl|rechtspraak\.nl|europa\.eu|pypi\.org|npmjs\.org|docker\.io|ubuntu\.com|debian\.org|pydantic\.dev)$", re.I)
+    r"overheid\.nl|rechtspraak\.nl|europa\.eu|pypi\.org|npmjs\.org|docker\.io|ubuntu\.com|debian\.org|pydantic\.dev|anthropic\.com|openai\.com|azure\.com|"
+    r"cloudflare\.com|amazonaws\.com|login\.windows\.net|mollie\.com|office\.com|office365\.com|mistral\.ai)$", re.I)
 _URL = re.compile(r"\b([a-z][a-z0-9+.\-]*://)([^/\s\"'<>?#]+)([^\s\"'<>]*)", re.I)
 _KAAL_DOMEIN = re.compile(r"(?<![\w@/.\-\]])(?:[a-z0-9\-]+\.)+(?:nl|be|de|eu|com|org|net|io|law|legal)(?![\w\-/]|\.\w)", re.I)
 _DUIZEND = re.compile(r"(?<![\w.:\-])\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\w\-]|\.\d)")
@@ -71,22 +73,51 @@ def _url(m: re.Match[str]) -> str:
     return f"{m.group(1)}[domein]/[pad]"
 
 
-_MASKERS: list[tuple[re.Pattern[str], str]] = [
+# Een naam gaat er in zijn geheel uit, inclusief tussenvoegsels en volgende hoofdletterwoorden.
+_TV = r"(?:(?:van|de|der|den|ten|ter|te|en|&)[ \t]+){0,3}"
+_DEEL = r"[A-ZÀ-Þ][a-zß-ÿ'\-]+"
+_VOLNAAM = rf"{_TV}{_DEEL}(?:[ \t]+{_TV}{_DEEL})*"
+# Namen die op een geheim lijken maar het niet zijn.
+_ONGEHEIM = re.compile(r"(?:tokens|passed|bypass\w*|(?:primary|sort|foreign|partition)_?key)$", re.I)
+_IPV4 = re.compile(r"(?<![\w.\-])(?:\d{1,3}\.){3}\d{1,3}(?![\w\-]|\.\d)")
+
+
+def _sleutel(m: re.Match[str]) -> str:
+    naam = m.group(1)[:-1]
+    telling = re.fullmatch(r"\d+(?:\.\d+)?", m.group(2)) and not re.search(r"secret|passw|pwd|credential|pass$", naam, re.I)
+    return m.group(0) if telling or _ONGEHEIM.search(naam) else f"{m.group(1)}[geheim]"
+
+
+def _aanspreking(m: re.Match[str]) -> str:
+    woorden = re.findall(_DEEL, m.group(2))
+    return m.group(0) if all(w in _TECHNISCH for w in woorden) else f"{m.group(1)}[naam]"
+
+
+def _ip(m: re.Match[str]) -> str:
+    """Publieke adressen kunnen van een bezoeker zijn; eigen netten blijven leesbaar."""
+    try:
+        return "[ip]" if ipaddress.ip_address(m.group(0)).is_global else m.group(0)
+    except ValueError:
+        return m.group(0)
+
+
+_MASKERS: list[tuple[re.Pattern[str], object]] = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "[sleutel]"),
     (re.compile(r"\b([A-Za-z0-9_.\-]*(?:secret|key|passw(?:or)?d|pass|token|pwd|credential)[A-Za-z0-9_.\-]*=)(?!\[)"
-                r"[\"']?[^\s\"',;&}]+[\"']?", re.I), r"\1[geheim]"),
+                r"[\"']?([^\s\"',;&}]+)[\"']?", re.I), _sleutel),
+    (re.compile(r"\b((?:set-)?cookie[\"']?[ \t]*:[ \t]*)(?!\[)(?=[^\n]*=)[^\n]+", re.I), r"\1[geheim]"),
     (re.compile(r"((?:^|\s)(?:-u|--user)\s+[^\s:]+:)\S+"), r"\1[geheim]"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}|\bAIza[A-Za-z0-9_\-]{10,}|\bAKIA[0-9A-Z]{12,}"), "[token]"),
     (re.compile(r"(Key \([^)\n]*\)=\()[^\n]*?\)(?=\s|$|\.)"), r"\1[waarde])"),
     (re.compile(r"(Failing row contains \()[^\n]*"), r"\1[waarde])"),
     (re.compile(r"(/(?:orgs?|organi[sz]ations?|dossiers?|klanten|clients?|cases?|zaken|tenants?|uploads|documents?|documenten)/)"
-                r"[^\s\"']+", re.I), r"\1[pad]"),
+                r"(?!v\d+\b)[^\s\"']+", re.I), r"\1[pad]"),
     (re.compile(r"\b(?:[A-ZÀ-Þ][\w'&.\-]*[ \t]+(?:(?:van|de|der|den|en|&)[ \t]+)*){1,6}"
                 r"(?:B\.V\.|BV\b|N\.V\.|NV\b|V\.O\.F\.|VOF\b|HOLDING\b|Holding\b)(?:[ \t]+(?:B\.V\.|BV\b))?"), "[bedrijf]"),
     (re.compile(r"(?:\b(?:mr|dhr|mevr|mw|drs|ir|dr|prof)\.?[ \t]+)?\b(?:[A-Z]\.[ \t]?){1,4}[ \t]?"
-                r"(?:(?:van|de|der|den|ten|ter|te)[ \t]+){0,3}[A-ZÀ-Þ][a-zß-ÿ'\-]+"), "[naam]"),
+                + _VOLNAAM), "[naam]"),
     (re.compile(r"\b((?:[Cc]li[eë]nt|[Kk]lant|[Rr]elatie|[Pp]ati[eë]nt|[Dd]hr\.?|[Mm]evr\.?|[Dd]e heer|[Mm]evrouw)[ \t]+)"
-                r"[A-ZÀ-Þ][a-zß-ÿ'\-]+"), r"\1[naam]"),
+                rf"({_VOLNAAM})"), _aanspreking),
     (re.compile(r"-?\b\d[\d.]*(?:,\d+)?[ \t]*(?:euro|eur)\b", re.I), "[bedrag]"),
     (re.compile(r"\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=\-]{8,}", re.I), r"\1 [token]"),
     (re.compile(r"\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"), "[token]"),
@@ -136,6 +167,7 @@ def schoon(tekst: object, limiet: int = LIMIET) -> str:
     s = _URL.sub(_url, s)
     s = _KAAL_DOMEIN.sub(lambda m: m.group(0) if _BEKENDE_HOSTS.search(m.group(0)) else "[domein]", s)
     s = _DUIZEND.sub(lambda m: m.group(0) if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", m.group(0)) else "[bedrag]", s)
+    s = _IPV4.sub(_ip, s)
     s = _LANG_GEHEIM.sub(
         lambda m: "[token]" if re.search(r"\d", m.group(0)) and re.search(r"[A-Za-z]", m.group(0)) else m.group(0), s)
     s = _QUOTED.sub(_quoted, s)
