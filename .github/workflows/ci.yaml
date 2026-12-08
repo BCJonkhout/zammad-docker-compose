@@ -32,6 +32,8 @@ jobs:
         uses: github/super-linter/slim@v7
         env:
           DEFAULT_BRANCH: main
+          # gekopieerde engine uit Prudai/vps-utils (stille-catch): wordt daar getest en niet hier aangepast
+          FILTER_REGEX_EXCLUDE: '.*/\.github/stille-catch/.*'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LINTER_RULES_PATH: .github/linters
           VALIDATE_ALL_CODEBASE: false
