@@ -26,6 +26,9 @@ logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s %(levelname)s %(message)s",
 )
+# Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
+# Vóór de overige imports, zodat ook een kapotte configuratie bij de start aankomt.
+init_sdk("zammad-autoreply")
 LOGGER = logging.getLogger("prudai-autoreply")
 
 AUTOREPLY_MARKER_PREFIX = "prudai-autoreply:docs-bm25:v2"
@@ -1641,8 +1644,6 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    # Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
-    init_sdk("zammad-autoreply")
     server = ThreadingHTTPServer(("0.0.0.0", DEFAULT_PORT), RequestHandler)
     LOGGER.info("Starting Prudai Zammad autoreply service on port %s", DEFAULT_PORT)
     server.serve_forever()
