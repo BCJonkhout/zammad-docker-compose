@@ -47,7 +47,7 @@ _TECHNISCH = {
     "Read", "Only", "System", "Broken", "Pipe", "Name", "Resolution", "Temporary", "Failure",
     "Docker", "Compose", "Python", "OpenBao", "GlitchTip", "Microsoft", "Graph", "Slack",
     "Cloudflare", "Hetzner", "Vercel", "Zammad", "Keycloak", "Twenty", "Postgres", "Redis",
-    "Prudai", "Client", "Unprocessable", "Entity", "Content", "Moneybird", "Stripe", "SendGrid", "Lettermint", "Vertex", "Google", "Exact",
+    "Prudai", "Client", "Unprocessable", "Entity", "Content", "Unsupported", "Media", "Type", "Moved", "Permanently", "Moneybird", "Stripe", "SendGrid", "Lettermint", "Vertex", "Google", "Exact",
 }
 _NAAMWOORD = r"[A-ZÀ-Þ][a-zß-ÿ]+(?:-[A-ZÀ-Þ][a-zß-ÿ]+)?"
 _TUSSEN = r"(?:(?:van|de|der|den|ten|ter|te|en|&)\s+){0,3}"
@@ -127,7 +127,7 @@ _MASKERS: list[tuple[re.Pattern[str], object]] = [
                 r"[\"']?\s*[=:]\s*)(?!\[)[\"']?[^\s\"',;&}]+[\"']?", re.I), r"\1[geheim]"),
     (re.compile(r"([a-z][a-z0-9+.\-]*://)[^/\s:@]+:[^/\s@]+@", re.I), r"\1[geheim]@"),
     (re.compile(r"(https?://[^\s?#\"'<>]+)[?#][^\s\"'<>)]*"), r"\1?[query]"),
-    (re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.I), "[email]"),
+    (re.compile(r"[A-Z0-9._%+\-]+(?:@|%40)[A-Z0-9.\-]+\.[A-Z]{2,}", re.I), "[email]"),
     (re.compile(r"\b[A-Z]{2}\d{2}[ ]?[A-Z]{4}[ ]?(?:\d[ ]?){7,}\d\b"), "[iban]"),
     (re.compile(r"(?:€|\bEUR\b)\s?-?\d[\d.,]*|-?\b\d{1,3}(?:\.\d{3})*,\d{2}\b"), "[bedrag]"),
     (re.compile(r"[^\s\"'/\\]+(?:[ ][^\s\"'/\\]+){0,6}\.(?:pdf|docx?|xlsx?|pptx?|eml|msg|rtf|odt|csv|zip|jpe?g|png|m4a|webm|vtt)\b", re.I), "[bestand]"),
@@ -139,7 +139,7 @@ _QUOTED = re.compile(r"(?<![A-Za-z])([\"'])((?:(?!\1)[^\n]){1,400})\1(?![A-Za-z]
 
 # Zo citeert httpx: status en adres. Het adres is dan al door de URL-maskers gegaan.
 _STATUS_OF_URL = re.compile(r"[1-5]\d\d (?:Bad|Not|Internal|Service|Gateway|Unauthorized|Forbidden|Conflict|Too|Method|"
-                            r"Request|Unprocessable|Payment|Payload|Precondition|Gone)[A-Za-z ]{0,30}|https?://\S+")
+                            r"Request|Unprocessable|Unsupported|Moved|Payment|Payload|Precondition|Gone)[A-Za-z \-]{0,30}|https?://[^\s?#&]+(?:\?\[query\])?")
 
 
 def _quoted(m: re.Match[str]) -> str:
