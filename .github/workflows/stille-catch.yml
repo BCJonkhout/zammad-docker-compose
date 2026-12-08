@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   stille-catch:
-    runs-on: [self-hosted, linux, x64, licht]
+    runs-on: ubuntu-latest  # persoonlijke fork: geen toegang tot de Prudai-runners
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
