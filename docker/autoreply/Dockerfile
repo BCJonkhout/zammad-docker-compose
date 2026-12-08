@@ -1,3 +1,5 @@
+# checkov:skip=CKV_DOCKER_2:healthcheck staat in docker-compose.override.yml
+# checkov:skip=CKV_DOCKER_3:leest de 0600-tokenbestanden onder /run/prudai-secrets als root
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \

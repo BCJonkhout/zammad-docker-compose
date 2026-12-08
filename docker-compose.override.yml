@@ -80,15 +80,20 @@ services:
       DECISION_SERVICE_URL: ${DECISION_SERVICE_URL:-}
       DECISION_SERVICE_MODEL: ${DECISION_SERVICE_MODEL:-vllm-sr/Decision-2.0-Sol-2B}
       TRIAGE_DECISION_SHADOW: ${TRIAGE_DECISION_SHADOW:-off}
-      # Afgeschermde MAIA-docs voor klanten van een MAIA-organisatie (Beau 30-11-2026). Token = SUPPORT_DOCS_ZAMMAD_TOKEN
-      # van platform-backend; ontbreekt het bestand, dan alleen de openbare KB (zoals voorheen).
-      PLATFORM_SUPPORT_DOCS_URL: ${PLATFORM_SUPPORT_DOCS_URL:-https://api.prudai.com/internal/support/product-docs/search}
+      # Afgeschermde MAIA-docs voor klanten van een MAIA-organisatie (Beau 30-11-2026).
+      # Token = SUPPORT_DOCS_ZAMMAD_TOKEN van platform-backend; ontbreekt het bestand, dan alleen de openbare KB.
+      PLATFORM_SUPPORT_DOCS_URL: >-
+        ${PLATFORM_SUPPORT_DOCS_URL:-https://api.prudai.com/internal/support/product-docs/search}
       PLATFORM_SUPPORT_DOCS_TOKEN_FILE: /run/prudai-secrets/support-docs.token
     depends_on:
       - litellm
       - zammad-nginx
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=5).read()"]
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=5).read()"
       interval: 30s
       timeout: 5s
       retries: 5

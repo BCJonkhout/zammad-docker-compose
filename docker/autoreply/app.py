@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-# Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
-# Vóór de overige imports, zodat ook een kapotte configuratie bij de start aankomt.
-from prudai_glitchtip import init_sdk, rapporteer
-
-init_sdk("zammad-autoreply")
-
 import hmac
 import json
 import logging
@@ -23,9 +17,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
 import requests
-
+from prudai_glitchtip import init_sdk, rapporteer
 from triage_shadow import TriageShadow
 
+# Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
+# Eerste statement na de imports, vóór elke configuratie: een kapotte instelling bij de start komt zo ook aan.
+init_sdk("zammad-autoreply")
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
