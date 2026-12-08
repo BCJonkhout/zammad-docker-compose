@@ -97,7 +97,7 @@ def _ip(m: re.Match[str]) -> str:
     """Publieke adressen kunnen van een bezoeker zijn; eigen netten blijven leesbaar."""
     try:
         return "[ip]" if ipaddress.ip_address(m.group(0)).is_global else m.group(0)
-    except ValueError:
+    except ValueError:  # stille-catch: ok — geen geldig IP-adres: tekst blijft staan
         return m.group(0)
 
 
@@ -196,7 +196,7 @@ def before_send(event, hint=None):
                 try:
                     params = blok["params"]
                     blok["message"] = blok["message"] % (params if isinstance(params, dict) else tuple(params))
-                except (TypeError, ValueError, KeyError):
+                except (TypeError, ValueError, KeyError):  # stille-catch: ok — niet te formatteren: het ruwe logbericht blijft staan
                     pass
             blok.pop("params", None)
             for k in ("message", "formatted"):
@@ -234,7 +234,7 @@ def init_sdk(dienst: str, **opties) -> bool:
             traces_sample_rate=0.0,
             **opties,
         )
-    except Exception as e:  # rapportage mag de dienst nooit tegenhouden
+    except Exception as e:  # rapportage mag de dienst nooit tegenhouden; stille-catch: ok — melden zelf niet te starten; reden op stderr
         print(f"{dienst}: GlitchTip niet gestart: {type(e).__name__}: {schoon(e, 300)}", file=sys.stderr, flush=True)
         return False
     return True
@@ -251,7 +251,7 @@ def rapporteer(fout: BaseException, plek: str) -> None:
             scope.fingerprint = [plek, type(fout).__name__]
             scope.set_tag("plek", plek)
             sentry_sdk.capture_exception(fout)
-    except Exception as e:  # rapporteren mag het vangnet eromheen nooit breken
+    except Exception as e:  # rapporteren mag het vangnet eromheen nooit breken; stille-catch: ok — melden zelf mislukt; reden op stderr
         print(f"glitchtip: {plek} niet gemeld: {type(e).__name__}", file=sys.stderr, flush=True)
 
 
@@ -274,8 +274,8 @@ def dsn_voor(sleutel: str = "HOST_CRONS_SENTRY_DSN") -> str:
             naam, sep, waarde = regel.strip().partition("=")
             if sep and naam == sleutel:
                 return waarde.strip().strip("\"'")
-    except (OSError, UnicodeError):
-        pass
+    except (OSError, UnicodeError) as e:  # stille-catch: ok — reden op stderr; zonder DSN valt er niets te melden
+        print(f"glitchtip: DSN-bestand niet leesbaar: {type(e).__name__}", file=sys.stderr, flush=True)
     return ""
 
 
@@ -285,7 +285,7 @@ def git_sha(map_: str | Path | None = None) -> str:
             ["git", "-C", str(map_ or Path(__file__).resolve().parent), "rev-parse", "--short=12", "HEAD"],
             capture_output=True, text=True, timeout=5, check=False)
         return r.stdout.strip() or "onbekend"
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):  # stille-catch: ok — geen git: release wordt 'onbekend'
         return "onbekend"
 
 
@@ -332,7 +332,7 @@ def meld(dsn: str, *, dienst: str, soort: str, tekst: str, release: str, frames:
         with urllib.request.urlopen(req, timeout=timeout) as antwoord:
             antwoord.read()
         return eid
-    except Exception as e:  # melden mag de job nooit laten falen; de reden blijft zichtbaar
+    except Exception as e:  # melden mag de job nooit laten falen; de reden blijft zichtbaar; stille-catch: ok — melden zelf mislukt; reden op stderr
         print(f"glitchtip: event van {dienst} niet bezorgd: {type(e).__name__}: {schoon(e, 200)}",
               file=sys.stderr, flush=True)
         return None
@@ -404,7 +404,7 @@ def main(argv=None) -> int:
         return 0
     try:
         uitvoer = a.uitvoer.read_bytes()[-200_000:].decode("utf-8", "replace")
-    except OSError as e:
+    except OSError as e:  # stille-catch: ok — reden komt als tekst in het event zelf
         uitvoer = f"uitvoer niet leesbaar: {e}"
     eid = meld_uitvoer(a.naam, a.rc, uitvoer, a.script)
     if eid:
