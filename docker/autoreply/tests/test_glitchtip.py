@@ -28,7 +28,7 @@ def test_kopie_is_niet_los_gewijzigd():
 
 BEDRADING = {
     "app.py": {"<module>:init_sdk": 1, "_apply_tags:rapporteer": 1, "_gated_product_docs:rapporteer": 1, "_refresh_token:rapporteer": 1, "_retrieve:rapporteer": 1, "_submit_triage_shadow:rapporteer": 1},
-    "triage_shadow.py": {"run:rapporteer": 1, "submit:rapporteer": 1},
+    "triage_shadow.py": {"_run_safely:rapporteer": 1, "run:rapporteer": 1, "submit:rapporteer": 1},
 }
 
 

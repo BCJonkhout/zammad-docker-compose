@@ -247,6 +247,7 @@ class TriageShadow:
         try:
             self.run(**kwargs)
         except Exception as exc:  # noqa: BLE001
+            rapporteer(exc, "autoreply.shadow.crash")
             LOGGER.warning("%s crashed: %s", LOG_EVENT, type(exc).__name__)
         finally:
             with self._lock:
