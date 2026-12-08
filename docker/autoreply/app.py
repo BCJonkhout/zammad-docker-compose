@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+# Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
+# Vóór de overige imports, zodat ook een kapotte configuratie bij de start aankomt.
+from prudai_glitchtip import init_sdk, rapporteer
+
+init_sdk("zammad-autoreply")
+
 import hmac
 import json
 import logging
@@ -19,16 +25,12 @@ from typing import Any, Callable
 import requests
 
 from triage_shadow import TriageShadow
-from prudai_glitchtip import init_sdk, rapporteer
 
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s %(levelname)s %(message)s",
 )
-# Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
-# Vóór de overige imports, zodat ook een kapotte configuratie bij de start aankomt.
-init_sdk("zammad-autoreply")
 LOGGER = logging.getLogger("prudai-autoreply")
 
 AUTOREPLY_MARKER_PREFIX = "prudai-autoreply:docs-bm25:v2"

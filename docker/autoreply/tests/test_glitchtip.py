@@ -1,11 +1,13 @@
 """GlitchTip-aansluiting. De module is een byte-gelijke kopie van Prudai/vps-utils lib/prudai_glitchtip.py."""
+import ast
 import hashlib
+from collections import Counter
 from pathlib import Path
 
 from prudai_glitchtip import before_send, init_sdk
 
 MODULE = Path(__file__).resolve().parents[1] / "prudai_glitchtip.py"
-CANON = "448cb4661f007807eeb48cb743d2d5976aeec6e6c1c07526ba7b3b03630b4c17"
+CANON = "8380e70875d5646436c1e71ee8eb4bbbdd5a7c4516f1272e400ef6f3da36d5a6"
 
 
 def test_zonder_dsn_blijft_de_dienst_draaien(monkeypatch):
@@ -20,3 +22,29 @@ def test_tekst_blijft_klantdata_niet():
 
 def test_kopie_is_niet_los_gewijzigd():
     assert hashlib.sha256(MODULE.read_bytes()).hexdigest() == CANON
+
+
+# --- bedrading: valt een aanroep weg, dan is deze test rood ------------------------------
+
+BEDRADING = {
+    "app.py": {"<module>:init_sdk": 1, "_apply_tags:rapporteer": 1, "_gated_product_docs:rapporteer": 1, "_refresh_token:rapporteer": 1, "_retrieve:rapporteer": 1, "_submit_triage_shadow:rapporteer": 1},
+    "triage_shadow.py": {"run:rapporteer": 1, "submit:rapporteer": 1},
+}
+
+
+def _aanroepen(pad):
+    teller = Counter()
+
+    def loop(knoop, functie):
+        for kind in ast.iter_child_nodes(knoop):
+            if isinstance(kind, ast.Call) and getattr(kind.func, "id", None) in ("init_sdk", "rapporteer", "meld_mislukt"):
+                teller[f"{functie}:{kind.func.id}"] += 1
+            loop(kind, kind.name if isinstance(kind, (ast.FunctionDef, ast.AsyncFunctionDef)) else functie)
+
+    loop(ast.parse(pad.read_text()), "<module>")
+    return dict(teller)
+
+
+def test_elke_ingang_en_foutplek_meldt_nog():
+    for bestand, verwacht in BEDRADING.items():
+        assert _aanroepen(MODULE.parent / bestand) == verwacht, bestand

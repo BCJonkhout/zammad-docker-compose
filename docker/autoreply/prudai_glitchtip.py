@@ -13,7 +13,9 @@ Twee ingangen, dezelfde opschoning (`schoon`):
 De foutTEKST blijft behouden (Beau 07-12-2026); wat klantdata kan zijn wordt gemaskeerd:
 e-mail, tokens, bedragen, IBAN, lange cijferreeksen, bestandsnamen van documenten,
 waarden tussen aanhalingstekens die geen technische naam zijn, en reeksen
-hoofdletterwoorden (namen). Verzenden mag een aanroeper nooit laten falen.
+hoofdletterwoorden, initialen met achternaam, bedrijfsnamen en onbekende domeinen.
+Grens: patronen vangen geen losse achternaam zonder aanwijzing ("Pietersen niet
+gevonden"). Verzenden mag een aanroeper nooit laten falen.
 
 CLI: prudai_glitchtip.py cron --naam N --rc C --uitvoer BESTAND [--script PAD]
 """
@@ -51,8 +53,41 @@ _TUSSEN = r"(?:(?:van|de|der|den|ten|ter|te|en|&)\s+){0,3}"
 _NAAM = re.compile(rf"\b{_NAAMWOORD}(?:[ \t]+{_TUSSEN}{_NAAMWOORD})+\b")
 _TECHWAARDE = re.compile(r"[a-z0-9_.:\-]{1,48}|[A-Z0-9_]{1,48}")
 
+# Hosts die geen klant verraden; elk ander domein in een URL of los in de tekst wordt gemaskeerd.
+_BEKENDE_HOSTS = re.compile(
+    r"(?:^|\.)(?:prudai\.(?:com|nl)|googleapis\.com|google\.com|microsoft\.com|microsoftonline\.com|exactonline\.nl|"
+    r"loket\.nl|github\.com|githubusercontent\.com|slack\.com|stripe\.com|sendgrid\.(?:com|net)|lettermint\.co|"
+    r"hetzner\.(?:com|cloud)|your-objectstorage\.com|vercel\.(?:com|app)|transip\.nl|moneybird\.com|kvk\.nl|tavily\.com|"
+    r"overheid\.nl|rechtspraak\.nl|europa\.eu|pypi\.org|npmjs\.org|docker\.io|ubuntu\.com|debian\.org|pydantic\.dev)$", re.I)
+_URL = re.compile(r"\b([a-z][a-z0-9+.\-]*://)([^/\s\"'<>?#]+)([^\s\"'<>]*)", re.I)
+_KAAL_DOMEIN = re.compile(r"(?<![\w@/.\-\]])(?:[a-z0-9\-]+\.)+(?:nl|be|de|eu|com|org|net|io|law|legal)(?![\w\-/]|\.\w)", re.I)
+_DUIZEND = re.compile(r"(?<![\w.:\-])\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\w\-]|\.\d)")
+
+
+def _url(m: re.Match[str]) -> str:
+    host = m.group(2).rsplit("@", 1)[-1].split(":")[0]
+    if "." not in host or re.fullmatch(r"[\d.]+", host) or _BEKENDE_HOSTS.search(host):
+        return m.group(0)
+    return f"{m.group(1)}[domein]/[pad]"
+
+
 _MASKERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "[sleutel]"),
+    (re.compile(r"\b([A-Za-z0-9_.\-]*(?:secret|key|passw(?:or)?d|pass|token|pwd|credential)[A-Za-z0-9_.\-]*=)(?!\[)"
+                r"[\"']?[^\s\"',;&}]+[\"']?", re.I), r"\1[geheim]"),
+    (re.compile(r"((?:^|\s)(?:-u|--user)\s+[^\s:]+:)\S+"), r"\1[geheim]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}|\bAIza[A-Za-z0-9_\-]{10,}|\bAKIA[0-9A-Z]{12,}"), "[token]"),
+    (re.compile(r"(Key \([^)\n]*\)=\()[^\n]*?\)(?=\s|$|\.)"), r"\1[waarde])"),
+    (re.compile(r"(Failing row contains \()[^\n]*"), r"\1[waarde])"),
+    (re.compile(r"(/(?:orgs?|organi[sz]ations?|dossiers?|klanten|clients?|cases?|zaken|tenants?|uploads|documents?|documenten)/)"
+                r"[^\s\"']+", re.I), r"\1[pad]"),
+    (re.compile(r"\b(?:[A-ZÀ-Þ][\w'&.\-]*[ \t]+(?:(?:van|de|der|den|en|&)[ \t]+)*){1,6}"
+                r"(?:B\.V\.|BV\b|N\.V\.|NV\b|V\.O\.F\.|VOF\b|HOLDING\b|Holding\b)(?:[ \t]+(?:B\.V\.|BV\b))?"), "[bedrijf]"),
+    (re.compile(r"(?:\b(?:mr|dhr|mevr|mw|drs|ir|dr|prof)\.?[ \t]+)?\b(?:[A-Z]\.[ \t]?){1,4}[ \t]?"
+                r"(?:(?:van|de|der|den|ten|ter|te)[ \t]+){0,3}[A-ZÀ-Þ][a-zß-ÿ'\-]+"), "[naam]"),
+    (re.compile(r"\b((?:[Cc]li[eë]nt|[Kk]lant|[Rr]elatie|[Pp]ati[eë]nt|[Dd]hr\.?|[Mm]evr\.?|[Dd]e heer|[Mm]evrouw)[ \t]+)"
+                r"[A-ZÀ-Þ][a-zß-ÿ'\-]+"), r"\1[naam]"),
+    (re.compile(r"-?\b\d[\d.]*(?:,\d+)?[ \t]*(?:euro|eur)\b", re.I), "[bedrag]"),
     (re.compile(r"\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=\-]{8,}", re.I), r"\1 [token]"),
     (re.compile(r"\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"), "[token]"),
     (re.compile(r"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]+|\bSG\.[A-Za-z0-9_\-.]+|\bya29\.[A-Za-z0-9_\-.]+"
@@ -98,6 +133,9 @@ def schoon(tekst: object, limiet: int = LIMIET) -> str:
     s = _ANTWOORD.sub(_antwoord, str(tekst)[: limiet * 3])
     for patroon, vervanging in _MASKERS:
         s = patroon.sub(vervanging, s)
+    s = _URL.sub(_url, s)
+    s = _KAAL_DOMEIN.sub(lambda m: m.group(0) if _BEKENDE_HOSTS.search(m.group(0)) else "[domein]", s)
+    s = _DUIZEND.sub(lambda m: m.group(0) if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", m.group(0)) else "[bedrag]", s)
     s = _LANG_GEHEIM.sub(
         lambda m: "[token]" if re.search(r"\d", m.group(0)) and re.search(r"[A-Za-z]", m.group(0)) else m.group(0), s)
     s = _QUOTED.sub(_quoted, s)
@@ -289,9 +327,16 @@ def ontleed_uitvoer(uitvoer: str, rc: int) -> tuple[str, str, list[dict]]:
     return f"exit-{rc}", tekst, frames[-30:]
 
 
-def foutregels(uitvoer: str, rc: int, limiet: int = 900) -> str:
-    """Opgeschoonde fouttekst voor in een alarm."""
+def schoon_regels(tekst: str) -> str:
+    """Meerregelige uitvoer regel voor regel opschonen, zonder af te kappen."""
+    sleutelblok, vervanging = _MASKERS[0]
+    return "\n".join(schoon(r, 1000) for r in sleutelblok.sub(vervanging, tekst).splitlines())
+
+
+def foutregels(uitvoer: str, rc: int, limiet: int = 500) -> str:
+    """Opgeschoonde fouttekst voor in een alarm: bewust kort, hooguit de laatste drie foutregels."""
     soort, tekst, _ = ontleed_uitvoer(uitvoer, rc)
+    tekst = "\n".join(tekst.splitlines()[-3:])
     return schoon(tekst if soort.startswith("exit-") else f"{soort}: {tekst}", limiet)
 
 
@@ -315,7 +360,11 @@ def main(argv=None) -> int:
     c.add_argument("--rc", type=int, required=True)
     c.add_argument("--uitvoer", required=True, type=Path)
     c.add_argument("--script", default="")
+    sub.add_parser("schoon", help="stdin opgeschoond naar stdout")
     a = ap.parse_args(argv)
+    if a.cmd == "schoon":
+        print(schoon_regels(sys.stdin.buffer.read().decode("utf-8", "replace")))
+        return 0
     try:
         uitvoer = a.uitvoer.read_bytes()[-200_000:].decode("utf-8", "replace")
     except OSError as e:
