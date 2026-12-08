@@ -7,7 +7,7 @@ on:
   pull_request:
   schedule:
     # Run every on Friday to ensure everything works as expected.
-    - cron:  '0 6 * * 5'
+    - cron: '0 6 * * 5'
 jobs:
   docker-compose-lint:
     name: "Docker Compose self-lint"
@@ -32,10 +32,18 @@ jobs:
         uses: github/super-linter/slim@v7
         env:
           DEFAULT_BRANCH: main
+          # gekopieerde engines uit Prudai/vps-utils (stille-catch, GlitchTip): daar getest, hier byte-gelijk
+          FILTER_REGEX_EXCLUDE: '.*/(\.github/stille-catch/.*|docker/autoreply/prudai_glitchtip\.py)'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LINTER_RULES_PATH: .github/linters
           VALIDATE_ALL_CODEBASE: false
           VALIDATE_JSCPD: false
+          # Python: ruff, flake8 en isort bewaken fouten en imports (regels in .github/linters).
+          # De formatteerders en stijl-/typecontroles zijn nooit op deze code toegepast.
+          VALIDATE_PYTHON_BLACK: false
+          VALIDATE_PYTHON_MYPY: false
+          VALIDATE_PYTHON_PYINK: false
+          VALIDATE_PYTHON_PYLINT: false
           VALIDATE_SHELL_SHFMT: false
           VALIDATE_YAML_PRETTIER: false
 
@@ -43,6 +51,10 @@ jobs:
     name: "Run tests with remote docker image"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # Deze jobs toetsen de basisstack plus scenario. De Prudai-override vraagt eigen images en
+      # secrets die CI niet heeft; die toetst "Docker Compose self-lint" op geldigheid.
+      COMPOSE_FILE: docker-compose.yml:.github/tests/backup-on-start.yml
     strategy:
       matrix:
         module:

@@ -17,9 +17,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
 import requests
-
+from prudai_glitchtip import init_sdk, rapporteer
 from triage_shadow import TriageShadow
 
+# Fouten naar GlitchTip (project zammad-autoreply): tekst en stack, opgeschoond.
+# Eerste statement na de imports, vóór elke configuratie: een kapotte instelling bij de start komt zo ook aan.
+init_sdk("zammad-autoreply")
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -633,6 +636,7 @@ class ZammadClient:
         try:
             fresh = self.token_reader()
         except (OSError, RuntimeError) as exc:
+            rapporteer(exc, "autoreply.zammad_token")
             LOGGER.warning("Could not re-read Zammad token after 401: %s", exc)
             return False
         # Compare with the token THIS request carried, not self.token: with
@@ -1083,6 +1087,7 @@ class AutoreplyService:
                 final={key: decision.get(key) for key in ("disposition", "category", "priority")},
             )
         except Exception as exc:  # noqa: BLE001 - shadow must never hurt the autoreply
+            rapporteer(exc, "autoreply.triage_submit")
             LOGGER.warning("triage.shadow submit failed: %s", type(exc).__name__)
 
     def _article_marker(self, *, ticket_id: int, article_id: int) -> str:
@@ -1380,6 +1385,7 @@ class AutoreplyService:
             try:
                 self.zammad.add_tag(ticket_id, tag)
             except Exception as exc:  # noqa: BLE001
+                rapporteer(exc, "autoreply.tag")
                 LOGGER.warning("Failed to add tag %s to ticket %s: %s", tag, ticket_id, exc)
                 continue
             applied.append(tag)
@@ -1472,6 +1478,7 @@ class AutoreplyService:
             try:
                 self.zammad.fetch_answer_body(result)
             except Exception as exc:  # noqa: BLE001
+                rapporteer(exc, "autoreply.kb_answer")
                 LOGGER.warning("Failed to fetch full KB answer for %s: %s", result.title, exc)
             if not result.public_url and result.api_url:
                 result.public_url = self._fallback_public_url()
@@ -1494,6 +1501,7 @@ class AutoreplyService:
                 language=language,
             )
         except Exception as exc:  # noqa: BLE001 - fail closed: alleen de openbare KB
+            rapporteer(exc, "autoreply.gated_docs")
             LOGGER.warning("Gated product docs unavailable: %s", type(exc).__name__)
             return []
         results: list[SearchResult] = []
