@@ -10,6 +10,9 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY app.py /app/app.py
 COPY triage_shadow.py /app/triage_shadow.py
+COPY prudai_glitchtip.py /app/prudai_glitchtip.py
+ARG GIT_SHA=onbekend
+ENV GIT_SHA=$GIT_SHA
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 

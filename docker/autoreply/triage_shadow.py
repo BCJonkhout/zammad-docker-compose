@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 import requests
+from prudai_glitchtip import rapporteer
 
 LOGGER = logging.getLogger("prudai-autoreply")
 
@@ -237,6 +238,7 @@ class TriageShadow:
             self._executor.submit(self._run_safely, kwargs)
             return True
         except Exception as exc:  # noqa: BLE001 - shadow must never hurt the autoreply
+            rapporteer(exc, "autoreply.shadow.submit")
             LOGGER.warning("%s submit failed: %s", LOG_EVENT, type(exc).__name__)
             return False
 
@@ -289,6 +291,7 @@ class TriageShadow:
             payload = response.json()
             dm = parse_answers(payload)
         except Exception as exc:  # noqa: BLE001
+            rapporteer(exc, "autoreply.shadow.decide")
             record.update(
                 {
                     "status": "error",

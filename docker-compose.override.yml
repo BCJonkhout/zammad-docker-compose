@@ -58,6 +58,8 @@ services:
     image: prudai/zammad-autoreply:${VERSION:-7.2.3}
     build:
       context: ./docker/autoreply
+      args:
+        GIT_SHA: ${GIT_SHA:-onbekend}
     restart: ${RESTART:-always}
     mem_limit: 128m
     env_file:
@@ -71,6 +73,8 @@ services:
       LITELLM_BASE_URL: http://litellm:4000/v1
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       LITELLM_MODEL: gemini-support
+      SENTRY_DSN: ${AUTOREPLY_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: production
       # Triage shadow measurement (decision model next to the LLM, logs only).
       # Off unless TRIAGE_DECISION_SHADOW=on AND DECISION_SERVICE_URL is set (.env).
       DECISION_SERVICE_URL: ${DECISION_SERVICE_URL:-}
