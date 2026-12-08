@@ -47,7 +47,7 @@ _TECHNISCH = {
     "Read", "Only", "System", "Broken", "Pipe", "Name", "Resolution", "Temporary", "Failure",
     "Docker", "Compose", "Python", "OpenBao", "GlitchTip", "Microsoft", "Graph", "Slack",
     "Cloudflare", "Hetzner", "Vercel", "Zammad", "Keycloak", "Twenty", "Postgres", "Redis",
-    "Prudai", "Client", "Moneybird", "Stripe", "SendGrid", "Lettermint", "Vertex", "Google", "Exact",
+    "Prudai", "Client", "Unprocessable", "Entity", "Content", "Moneybird", "Stripe", "SendGrid", "Lettermint", "Vertex", "Google", "Exact",
 }
 _NAAMWOORD = r"[A-ZÀ-Þ][a-zß-ÿ]+(?:-[A-ZÀ-Þ][a-zß-ÿ]+)?"
 _TUSSEN = r"(?:(?:van|de|der|den|ten|ter|te|en|&)\s+){0,3}"
@@ -137,9 +137,14 @@ _CIJFERS = re.compile(r"(?<![\w.\-:/])\+?\d[\d \-]{5,}\d(?![\w.\-:/])")
 _QUOTED = re.compile(r"(?<![A-Za-z])([\"'])((?:(?!\1)[^\n]){1,400})\1(?![A-Za-z])")
 
 
+# Zo citeert httpx: status en adres. Het adres is dan al door de URL-maskers gegaan.
+_STATUS_OF_URL = re.compile(r"[1-5]\d\d (?:Bad|Not|Internal|Service|Gateway|Unauthorized|Forbidden|Conflict|Too|Method|"
+                            r"Request|Unprocessable|Payment|Payload|Precondition|Gone)[A-Za-z ]{0,30}|https?://\S+")
+
+
 def _quoted(m: re.Match[str]) -> str:
     waarde = m.group(2)
-    if _TECHWAARDE.fullmatch(waarde):
+    if _TECHWAARDE.fullmatch(waarde) or _STATUS_OF_URL.fullmatch(waarde):
         return m.group(0)
     return f"{m.group(1)}…{m.group(1)}"
 
