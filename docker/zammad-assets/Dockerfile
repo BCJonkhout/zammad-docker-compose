@@ -1,3 +1,5 @@
+# hadolint global ignore=DL3002,DL3006,DL3008
+# (zelfde redenen: basisimage en gebruiker komen van upstream; apt haalt bewust de laatste securityversie)
 # checkov:skip=CKV_DOCKER_2:healthchecks horen bij de diensten in compose
 # checkov:skip=CKV_DOCKER_7:de basisimage komt met vaste versie uit BASE_IMAGE (compose)
 # checkov:skip=CKV_DOCKER_8:gebruiker van de upstream-image-entrypoint blijft ongewijzigd

@@ -1,0 +1,7 @@
+---
+# Alleen voor CI: de back-updienst maakt sinds Zammad 7 bij het starten geen back-up meer (wacht tot BACKUP_TIME).
+# De standaardtest controleert de back-up en de terugzet, dus hier meteen er een maken.
+services:
+  zammad-backup:
+    environment:
+      BACKUP_ON_START: "true"

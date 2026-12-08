@@ -54,7 +54,7 @@ jobs:
     env:
       # Deze jobs toetsen de basisstack plus scenario. De Prudai-override vraagt eigen images en
       # secrets die CI niet heeft; die toetst "Docker Compose self-lint" op geldigheid.
-      COMPOSE_FILE: docker-compose.yml
+      COMPOSE_FILE: docker-compose.yml:.github/tests/backup-on-start.yml
     strategy:
       matrix:
         module:
