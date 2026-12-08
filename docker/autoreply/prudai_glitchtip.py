@@ -47,7 +47,7 @@ _TECHNISCH = {
     "Read", "Only", "System", "Broken", "Pipe", "Name", "Resolution", "Temporary", "Failure",
     "Docker", "Compose", "Python", "OpenBao", "GlitchTip", "Microsoft", "Graph", "Slack",
     "Cloudflare", "Hetzner", "Vercel", "Zammad", "Keycloak", "Twenty", "Postgres", "Redis",
-    "Prudai", "Moneybird", "Stripe", "SendGrid", "Lettermint", "Vertex", "Google", "Exact",
+    "Prudai", "Client", "Moneybird", "Stripe", "SendGrid", "Lettermint", "Vertex", "Google", "Exact",
 }
 _NAAMWOORD = r"[A-ZÀ-Þ][a-zß-ÿ]+(?:-[A-ZÀ-Þ][a-zß-ÿ]+)?"
 _TUSSEN = r"(?:(?:van|de|der|den|ten|ter|te|en|&)\s+){0,3}"
@@ -78,7 +78,7 @@ _TV = r"(?:(?:van|de|der|den|ten|ter|te|en|&)[ \t]+){0,3}"
 _DEEL = r"[A-ZÀ-Þ][a-zß-ÿ'\-]+"
 _VOLNAAM = rf"{_TV}{_DEEL}(?:[ \t]+{_TV}{_DEEL})*"
 # Namen die op een geheim lijken maar het niet zijn.
-_ONGEHEIM = re.compile(r"(?:tokens|passed|bypass\w*|(?:primary|sort|foreign|partition)_?key)$", re.I)
+_ONGEHEIM = re.compile(r"(?:passed|bypass|(?:primary|sort|foreign|partition)_?key)$", re.I)
 _IPV4 = re.compile(r"(?<![\w.\-])(?:\d{1,3}\.){3}\d{1,3}(?![\w\-]|\.\d)")
 
 
@@ -111,7 +111,7 @@ _MASKERS: list[tuple[re.Pattern[str], object]] = [
     (re.compile(r"(Key \([^)\n]*\)=\()[^\n]*?\)(?=\s|$|\.)"), r"\1[waarde])"),
     (re.compile(r"(Failing row contains \()[^\n]*"), r"\1[waarde])"),
     (re.compile(r"(/(?:orgs?|organi[sz]ations?|dossiers?|klanten|clients?|cases?|zaken|tenants?|uploads|documents?|documenten)/)"
-                r"(?!v\d+\b)[^\s\"']+", re.I), r"\1[pad]"),
+                r"(?<!api\.cloudflare\.com/client/)[^\s\"']+", re.I), r"\1[pad]"),
     (re.compile(r"\b(?:[A-ZÀ-Þ][\w'&.\-]*[ \t]+(?:(?:van|de|der|den|en|&)[ \t]+)*){1,6}"
                 r"(?:B\.V\.|BV\b|N\.V\.|NV\b|V\.O\.F\.|VOF\b|HOLDING\b|Holding\b)(?:[ \t]+(?:B\.V\.|BV\b))?"), "[bedrijf]"),
     (re.compile(r"(?:\b(?:mr|dhr|mevr|mw|drs|ir|dr|prof)\.?[ \t]+)?\b(?:[A-Z]\.[ \t]?){1,4}[ \t]?"
