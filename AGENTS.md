@@ -199,6 +199,7 @@ time here:
 
 - The repo may have uncommitted local customization work. Do not reset unrelated changes.
 - Asset changes often require both a container rebuild and a cache-busting asset version bump in `docker-compose.override.yml`.
+- Zammad upgrade: bump the `${VERSION:-x}` default in **both** `docker-compose.yml` and `docker-compose.override.yml` (updatecli only bumps the former). Never put `VERSION` back in `kv/prod/zammad/app`: it was removed on 10-12-2026 because a stale value there rewrote `.env` on every render.
 - If a ticket-page or login-page UI change appears not to apply, verify the live asset bundle version before assuming the code is wrong.
 - If AI replies stop appearing, check:
   - Zammad trigger provisioning
