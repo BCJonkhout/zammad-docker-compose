@@ -823,6 +823,165 @@ class GatedPagesTests(unittest.TestCase):
         self.assertEqual(client.deletes(), [])
 
 
+class GatedSubtreeTests(unittest.TestCase):
+    """Everything BELOW a gated slug is gated too (gated-pages.json, ``_README``).
+
+    Measured 2026-12-15: ``maia`` is on the list, but the sync compared the
+    whole page slug with the list, so ``maia/afletteren`` and six siblings were
+    fetched with the bot bearer and published into the anonymous NL knowledge
+    base (HTTP 200 for an anonymous visitor).  The English run then asked for
+    ``/en/maia/afletteren.md``, which the docs site answers with 404 because a
+    gated page gets no English fallback copy -- and the nightly unit has been
+    red since 13-12.
+    """
+
+    SIDEBAR_NL = """
+    <ul class="top-level">
+      <li><details open><summary><span class="group-label"><span>Basis</span></span></summary>
+        <ul>
+          <li><a href="/"><span>Home</span></a></li>
+          <li><a href="/getting-started/"><span>Snelstart</span></a></li>
+          <li><a href="/maia/"><span>MAIA</span></a></li>
+          <li><a href="/maia/afletteren/"><span>Afletteren</span></a></li>
+          <li><a href="/maia/begrippen"><span>Begrippen</span></a></li>
+          <li><a href="/maia-extra/"><span>Lijkt op maia, is publiek</span></a></li>
+        </ul></details></li>
+    </ul>
+    """
+    SIDEBAR_EN = SIDEBAR_NL.replace('href="/', 'href="/en/')
+
+    def setUp(self):
+        self._session = ds.requests.Session
+        self._tmp = tempfile.mkdtemp()
+        path = os.path.join(self._tmp, "gated-pages.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"slugs": ["maia", "knowledge"]}')
+        os.environ[ds.GATED_PAGES_FILE_ENV] = path
+        self.gated = ds.load_gated_slugs()
+
+    def tearDown(self):
+        ds.requests.Session = self._session
+        os.environ.pop(ds.GATED_PAGES_FILE_ENV, None)
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def _tree(self, language):
+        def router(url):
+            if url.endswith("/") or url.endswith("/en"):
+                sidebar = self.SIDEBAR_EN if language == "en" else self.SIDEBAR_NL
+                return _Response(200, sidebar, {"Content-Type": "text/html"})
+            # The docs site as it behaves for the bot: gated NL pages answer 200,
+            # a gated page has no English fallback copy and answers 404.
+            if language == "en" and "/en/maia/" in url:
+                return _Response(404, "Not Found", {"Content-Type": "text/plain"})
+            return _Response(200, "# Kop\n\nTekst.\n")
+
+        session = _StubSession(router)
+        ds.requests.Session = lambda: session
+        return session, ds.fetch_docs_tree("https://docs.prudai.com", language)
+
+    def test_a_route_below_a_gated_slug_is_gated(self):
+        for route in ("/maia/afletteren/", "/en/maia/afletteren/", "/maia/afletteren.md",
+                      "/en/maia/afletteren.md", "/maia/a/b/c/", "/maia/begrippen"):
+            self.assertTrue(ds.is_gated_route(route, self.gated), route)
+
+    def test_a_lookalike_prefix_is_not_gated(self):
+        for route in ("/maia-extra/", "/en/maia-extra/", "/maiasoft/afletteren/", "/knowledge-base/x/"):
+            self.assertFalse(ds.is_gated_route(route, self.gated), route)
+
+    def test_slug_is_gated_matches_slugs_the_same_way(self):
+        self.assertTrue(ds.slug_is_gated("maia", self.gated))
+        self.assertTrue(ds.slug_is_gated("maia/afletteren", self.gated))
+        self.assertFalse(ds.slug_is_gated("maia-extra", self.gated))
+        self.assertFalse(ds.slug_is_gated("getting-started", self.gated))
+
+    def test_gated_subpages_are_not_fetched_and_not_published(self):
+        for language in ("nl", "en"):
+            session, (_, pages, markdown, _) = self._tree(language)
+            self.assertEqual({page.slug for page in pages}, {"README", "getting-started", "maia-extra"}, language)
+            self.assertFalse([key for key in markdown if key.startswith("maia/")], language)
+            for url in session.requested:
+                self.assertNotRegex(url, r"/maia(/|\.md)", f"{language}: {url} had niet opgehaald mogen worden")
+
+    def test_the_english_run_survives_an_untranslated_gated_subpage(self):
+        """The 13-12 failure: HTTP 404 on /en/maia/afletteren.md killed the whole unit."""
+        _, (_, pages, _, _) = self._tree("en")
+        self.assertIn("getting-started", {page.slug for page in pages})
+
+    def test_the_lookalike_public_page_is_still_published(self):
+        _, (_, pages, markdown, _) = self._tree("nl")
+        self.assertIn("maia-extra", markdown)
+
+    def test_existing_subpage_articles_are_protected_from_pruning(self):
+        """Withdrawing published articles is Beau's call, not a side effect of this fix."""
+        _, (_, pages, _, skipped) = self._tree("nl")
+        existing = {
+            1: _answer(1, "maia/afletteren"),
+            2: _answer(2, "maia/diep/in/de/boom"),
+            3: _answer(3, "maia-extra"),
+            4: _answer(4, "getting-started"),
+        }
+        protected = ds.protected_answer_slugs(skipped, existing, self.gated)
+        self.assertEqual(protected - set(skipped), {"maia/afletteren", "maia/diep/in/de/boom"})
+        client = _RecordingClient()
+        ds.delete_stale_answers(
+            client, 1, "nl", {page.slug for page in pages} | protected, existing, protected,
+        )
+        self.assertEqual(client.deletes(), [], "geen enkel bestaand artikel mag verdwijnen")
+
+    def test_a_genuinely_removed_page_is_still_pruned(self):
+        """Counterpart: protecting the subtree must not switch pruning off."""
+        _, (_, pages, _, skipped) = self._tree("nl")
+        existing = {1: _answer(1, "maia/afletteren"), 9: _answer(9, "echt-verwijderd")}
+        protected = ds.protected_answer_slugs(skipped, existing, self.gated)
+        client = _RecordingClient()
+        ds.delete_stale_answers(
+            client, 1, "nl", {page.slug for page in pages} | protected, existing, protected,
+        )
+        self.assertEqual(client.deletes(), ["/api/v1/knowledge_bases/1/answers/9"])
+
+    def test_the_dry_run_flags_a_fetched_gated_subpage(self):
+        """The dry run is the proof that nothing gated is fetched; it must see subpages."""
+        saved = ds.fetch_docs_tree
+        ds.fetch_docs_tree = lambda base, language: ({}, [], {"maia/afletteren": "# x"}, set())
+        stderr = io.StringIO()
+        old_stdout, old_stderr = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = io.StringIO(), stderr
+        try:
+            code = ds.dry_run("https://docs.prudai.com")
+        finally:
+            sys.stdout, sys.stderr = old_stdout, old_stderr
+            ds.fetch_docs_tree = saved
+        self.assertEqual(code, 1)
+        self.assertIn("maia/afletteren", stderr.getvalue())
+
+
+class GatedReportSubtreeTests(unittest.TestCase):
+    """The withdrawal report must find the articles the sync published below a gated slug."""
+
+    def setUp(self):
+        base = GatedReportLocaleTests.ASSETS
+        self.assets = {key: {k: dict(v) for k, v in table.items()} for key, table in base.items()}
+        self.assets["KnowledgeBaseAnswer"]["7"]["tags"] = [
+            "managed-by-docs-sync", "docs-lang-nl", f"{ds.DOCS_MARKER_PREFIX}maia/afletteren",
+        ]
+        self.report = load_report_module()
+        self.report.ds.get_kb_snapshot = lambda client, kb_id: self.assets
+        self.report.anonymous_status = lambda url: 200
+
+    def test_a_subpage_article_is_reported(self):
+        rows = self.report.collect(
+            object(), "https://support.prudai.com", 1, "nl", frozenset({"maia"}),
+        )
+        self.assertEqual([row["slug"] for row in rows], ["maia/afletteren"])
+
+    def test_a_lookalike_article_is_not_reported(self):
+        self.assets["KnowledgeBaseAnswer"]["7"]["tags"][-1] = f"{ds.DOCS_MARKER_PREFIX}maia-extra"
+        rows = self.report.collect(
+            object(), "https://support.prudai.com", 1, "nl", frozenset({"maia"}),
+        )
+        self.assertEqual(rows, [])
+
+
 class GatedReportLocaleTests(unittest.TestCase):
     """The report measures a URL; the URL must be the one Zammad actually serves.
 

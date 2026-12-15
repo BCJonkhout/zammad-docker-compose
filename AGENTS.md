@@ -62,6 +62,11 @@ indexeren en is géén afscherming — de KB blijft anoniem opvraagbaar.
 
 - Eén bron van waarheid: `/root/marketing/docs/gated-pages.json` in de docs-repo
   (override met `DOCS_GATED_PAGES_FILE`). Nooit een tweede lijst hier bijhouden.
+- Een slug op de lijst schermt ook alles **eronder** af (`maia` → `maia/afletteren`;
+  per padsegment, dus `maia-extra` blijft publiek). Vóór 15-12-2026 vergeleek de sync
+  alleen de hele slug: zeven `maia/*`-pagina's kwamen anoniem in de NL-KB en de EN-run
+  stierf op een 404 (de docs-site geeft gated pagina's geen EN-fallback). Prune-bescherming,
+  droogloop en rapport volgen dezelfde regel (`slug_is_gated`).
 - Fail-closed: is die lijst onleesbaar, leeg of van de verkeerde vorm, dan stopt
   de sync met exit 1. De fout die we repareren is "publiceert te veel", dus een
   rode unit is de veilige kant.

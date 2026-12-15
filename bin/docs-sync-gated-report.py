@@ -90,7 +90,7 @@ def collect(client: ds.ZammadClient, base_url: str, kb_id: int, language: str,
 
     rows: list[dict[str, Any]] = []
     for answer in sorted(answers_by_id.values(), key=lambda item: item.id):
-        if not answer.slug or answer.slug not in gated_slugs:
+        if not answer.slug or not ds.slug_is_gated(answer.slug, gated_slugs):
             continue
         category = categories_by_id.get(answer.category_id)
         url = public_url(base_url, locale_code, answer.category_id, answer.id)

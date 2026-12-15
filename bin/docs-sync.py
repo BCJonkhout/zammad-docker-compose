@@ -755,8 +755,50 @@ def route_base_slug(route_path: str) -> str:
     return path.removesuffix(".md")
 
 
+def gated_root_slug(slug: str, gated_slugs: frozenset[str] | set[str]) -> str | None:
+    """The gated-pages.json entry that gates ``slug``, or None when it is public.
+
+    gated-pages.json (``_README``): "everything below a slug is gated too".  So
+    ``maia`` gates ``maia/afletteren`` as well, but not ``maia-extra`` -- the
+    match is per path segment, not per character.  Comparing the whole slug with
+    the list (what this used to do) published the pages below a gated slug into
+    the anonymous knowledge base and made the English run fail with a 404 on a
+    page the docs site deliberately does not serve (measured 2026-12-15).
+    """
+    parts = [part for part in str(slug or "").strip("/").split("/") if part]
+    for end in range(1, len(parts) + 1):
+        candidate = "/".join(parts[:end])
+        if candidate in gated_slugs:
+            return candidate
+    return None
+
+
+def slug_is_gated(slug: str, gated_slugs: frozenset[str] | set[str]) -> bool:
+    return gated_root_slug(slug, gated_slugs) is not None
+
+
 def is_gated_route(route_path: str, gated_slugs: frozenset[str] | set[str]) -> bool:
-    return route_base_slug(route_path) in gated_slugs
+    return slug_is_gated(route_base_slug(route_path), gated_slugs)
+
+
+def protected_answer_slugs(
+    skipped_slugs: frozenset[str] | set[str],
+    answers_by_id: dict[int, "AnswerState"],
+    gated_slugs: frozenset[str] | set[str],
+) -> set[str]:
+    """Slugs of published articles that pruning must leave alone.
+
+    ``skipped_slugs`` (the gated list itself plus whatever was unreadable this
+    run) only names the roots.  An article that was published before the gate
+    reached its subtree, e.g. ``maia/afletteren`` under ``maia``, is just as
+    unreadable-by-design, and withdrawing it is Beau's call
+    (``bin/docs-sync-gated-report.py``), never a side effect of a sync.
+    """
+    protected = set(skipped_slugs)
+    for answer in answers_by_id.values():
+        if answer.slug and slug_is_gated(answer.slug, gated_slugs):
+            protected.add(answer.slug)
+    return protected
 
 
 class DocsIndexError(RuntimeError):
@@ -906,7 +948,7 @@ def build_sidebar(
         if not route_path.startswith("/"):
             continue
         if is_gated_route(route_path, gated_slugs):
-            base_slug = route_base_slug(route_path)
+            base_slug = gated_root_slug(route_base_slug(route_path), gated_slugs) or route_base_slug(route_path)
             if base_slug not in gated_seen:
                 gated_seen.add(base_slug)
                 print(
@@ -1852,8 +1894,9 @@ def sync_language(client: ZammadClient, kb_id: int, language: str, docs_base_url
     categories_by_id, _ = build_category_state(assets, kb_locale_id, kb_id)
     allowed_category_ids = set(categories_by_id)
     answers_by_id, answers_by_slug = build_answer_state(assets, kb_locale_id, allowed_category_ids=allowed_category_ids)
-    delete_stale_answers(client, kb_id, language, desired_slugs, answers_by_id, skipped_slugs)
-    delete_stale_categories(client, kb_id, set(category_defs.keys()), kb_locale_id, skipped_slugs)
+    protected_slugs = protected_answer_slugs(skipped_slugs, answers_by_id, load_gated_slugs())
+    delete_stale_answers(client, kb_id, language, desired_slugs | protected_slugs, answers_by_id, protected_slugs)
+    delete_stale_categories(client, kb_id, set(category_defs.keys()), kb_locale_id, protected_slugs)
     reorder_categories(client, kb_id, kb_locale_id, category_defs)
 
     assets = get_kb_snapshot(client, kb_id)
@@ -1886,7 +1929,9 @@ def dry_run(docs_base_url: str) -> int:
             "zou_publiceren_aantal": len(published),
             "overgeslagen": sorted(skipped_slugs),
             "afgeschermd_overgeslagen": sorted(set(skipped_slugs) & set(gated_slugs)),
-            "afgeschermd_toch_opgehaald": sorted(set(markdown_by_slug) & set(gated_slugs)),
+            "afgeschermd_toch_opgehaald": sorted(
+                slug for slug in markdown_by_slug if slug_is_gated(slug, gated_slugs)
+            ),
         }
     print(json.dumps(report, indent=2, ensure_ascii=False))
     leaked = [
