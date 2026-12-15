@@ -765,11 +765,13 @@ def gated_root_slug(slug: str, gated_slugs: frozenset[str] | set[str]) -> str | 
     the anonymous knowledge base and made the English run fail with a 404 on a
     page the docs site deliberately does not serve (measured 2026-12-15).
     """
+    # The docs gate (gate-path.mjs) lowercases every segment, so compare the same way.
+    lowered = {str(entry).lower(): entry for entry in gated_slugs}
     parts = [part for part in str(slug or "").strip("/").split("/") if part]
     for end in range(1, len(parts) + 1):
-        candidate = "/".join(parts[:end])
-        if candidate in gated_slugs:
-            return candidate
+        candidate = "/".join(parts[:end]).lower()
+        if candidate in lowered:
+            return lowered[candidate]
     return None
 
 

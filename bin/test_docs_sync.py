@@ -888,6 +888,12 @@ class GatedSubtreeTests(unittest.TestCase):
         for route in ("/maia-extra/", "/en/maia-extra/", "/maiasoft/afletteren/", "/knowledge-base/x/"):
             self.assertFalse(ds.is_gated_route(route, self.gated), route)
 
+    def test_the_match_ignores_case_like_the_docs_gate(self):
+        """gate-path.mjs lowercases every segment; a mixed-case route must not slip past (audit A2)."""
+        for route in ("/MAIA/x/", "/en/Maia/Afletteren/", "/Maia"):
+            self.assertTrue(ds.is_gated_route(route, self.gated), route)
+        self.assertTrue(ds.slug_is_gated("Maia/afletteren", self.gated))
+
     def test_slug_is_gated_matches_slugs_the_same_way(self):
         self.assertTrue(ds.slug_is_gated("maia", self.gated))
         self.assertTrue(ds.slug_is_gated("maia/afletteren", self.gated))
@@ -953,6 +959,49 @@ class GatedSubtreeTests(unittest.TestCase):
             ds.fetch_docs_tree = saved
         self.assertEqual(code, 1)
         self.assertIn("maia/afletteren", stderr.getvalue())
+
+
+class SyncLanguageWiringTests(unittest.TestCase):
+    """sync_language must hand the prefix-expanded protection to BOTH prune steps.
+
+    The helpers are unit-tested above; this guards the call site: with the old
+    ``set(skipped_slugs)`` there the suite stayed green while the next nightly
+    run would have deleted the published articles below a gated slug (audit A1).
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp()
+        path = os.path.join(self._tmp, "gated-pages.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"slugs": ["maia"]}')
+        os.environ[ds.GATED_PAGES_FILE_ENV] = path
+        names = ("fetch_docs_tree", "get_kb_snapshot", "get_kb_locale_id", "ensure_categories",
+                 "build_category_state", "build_answer_state", "delete_stale_answers",
+                 "delete_stale_categories", "reorder_categories", "reorder_answers")
+        self._orig = {name: getattr(ds, name) for name in names}
+        self.answers = {1: _answer(1, "maia/afletteren"), 2: _answer(2, "maia")}
+        self.seen = {}
+        ds.fetch_docs_tree = lambda base, language: ({}, [], {}, {"maia"})
+        ds.get_kb_snapshot = lambda client, kb_id: {}
+        ds.get_kb_locale_id = lambda assets, kb_id: 1
+        ds.ensure_categories = lambda *a, **k: {}
+        ds.build_category_state = lambda assets, locale, kb_id: ({}, {})
+        ds.build_answer_state = lambda assets, locale, allowed_category_ids=None: (self.answers, {})
+        ds.delete_stale_answers = lambda client, kb, lang, desired, answers, protected: self.seen.update(answers=set(protected))
+        ds.delete_stale_categories = lambda client, kb, desired, locale, protected: self.seen.update(categories=set(protected))
+        ds.reorder_categories = lambda *a, **k: None
+        ds.reorder_answers = lambda *a, **k: None
+
+    def tearDown(self):
+        for name, value in self._orig.items():
+            setattr(ds, name, value)
+        os.environ.pop(ds.GATED_PAGES_FILE_ENV, None)
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_both_prune_steps_get_the_subtree_protection(self):
+        ds.sync_language(object(), 1, "nl", "https://docs.prudai.com")
+        self.assertIn("maia/afletteren", self.seen["answers"])
+        self.assertIn("maia/afletteren", self.seen["categories"])
 
 
 class GatedReportSubtreeTests(unittest.TestCase):
