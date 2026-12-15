@@ -862,7 +862,7 @@ class LiteLLMClient:
             "customer_reply_html must be an HTML fragment only. Leave it empty unless disposition is reply_with_docs.\n"
             "internal_note_html must be an HTML fragment only and should briefly explain the reasoning for the support agent.\n"
             "used_sources must be an array of integer source indices from the provided docs.\n"
-            "Never admit guilt or fault in customer_reply_html (Beau, 07-12-2026: no admission of guilt to "
+            "Never admit guilt or fault in customer_reply_html (no admission of guilt to "
             "external parties): no 'onze fout', 'de fout ligt aan onze kant', 'dat lag aan ons', 'we hadden ... "
             "moeten', 'terecht', 'je had gelijk', 'oprecht', 'het spijt ons dat wij', 'our fault', 'we should "
             "have', 'you were right' or similar. Write neutrally and factually: what happened, what was done, "
