@@ -184,13 +184,26 @@ def test_provisioning_secrets_permissions_and_runtime_contract(repo_root):
     assert '"ticket_id": "\\#{ticket.id}"' in script and '"article_id": "\\#{article.id}"' in script
     block = script.split("platform_user = User.find_or_initialize_by", 1)[1].split("staff_emails =", 1)[0]
     assert "platform_user.roles = [agent_role]" in block
-    assert "platform_user.group_names_access_map = { support_group.name => %w[read create change] }" in block
+    assert "platform_user.group_names_access_map = { support_group.name => %w[read create change], users_group.name => %w[read change] }" in block
     assert "permissions: ['ticket.agent']" in block
     assert "if platform_user.permissions?('admin')" in block
-    assert "platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id]" in block
+    assert "platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id, users_group.id].sort" in block
     assert "!platform_user.group_access?(support_group, %w[full overview])" in block
+    assert "!platform_user.group_access?(users_group, %w[full overview create])" in block
     assert "rotate: ENV.fetch('PRUDAI_PLATFORM_TOKEN_ROTATE', '') == '1'" in block
     assert 'platform_token_path = root / "secrets" / "prudai-platform.token"' in script
+    # Support colleagues (not admin): Agent role, Users + Support, via the same loop as the admin staff.
+    assert '-e ZAMMAD_SUPPORT_AGENT_EMAILS="${ZAMMAD_SUPPORT_AGENT_EMAILS:-}"' in script
+    agents = script.split("support_agent_emails = ENV.fetch", 1)[1].split("Setting.set('notification_sender'", 1)[0]
+    assert "reject { |email| email.end_with?('@prudai.com') }" in agents and "accepts only @prudai.com addresses" in agents
+    assert "[support_agent_emails, [agent_role], support_agents_configured, support_agents_skipped]" in agents
+    assert "[staff_emails, [admin_role, agent_role], staff_configured, nil]" in agents
+    assert "if user.nil? || (skipped && user.permissions?('admin'))" in agents
+    assert "user.group_names_access_map = { users_group.name => 'full', support_group.name => 'full' }" in agents
+    assert "notification_matrix: staff_notification_matrix" in agents
+    assert "user.save!" in agents and "configured << email" in agents
+    assert "support_agents_configured: support_agents_configured," in script
+    assert "support_agents_skipped: support_agents_skipped," in script
     assert 'sanitized.pop("platform_token", None)' in script
     assert 'os.chmod(platform_token_path, 0o600)' in script
     assert 'root = Path(os.environ["ROOT_DIR"])' in script

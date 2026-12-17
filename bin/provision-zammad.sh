@@ -111,6 +111,7 @@ raw_output="$(
     -e ZAMMAD_BOOTSTRAP_ADMIN_EMAIL="${ZAMMAD_BOOTSTRAP_ADMIN_EMAIL}" \
     -e ZAMMAD_FQDN="${ZAMMAD_FQDN}" \
     -e ZAMMAD_SHARED_ORGANIZATION_IDS="${ZAMMAD_SHARED_ORGANIZATION_IDS:-}" \
+    -e ZAMMAD_SUPPORT_AGENT_EMAILS="${ZAMMAD_SUPPORT_AGENT_EMAILS:-}" \
     -e AUTOREPLY_TOKEN_ROTATE="${AUTOREPLY_TOKEN_ROTATE:-}" \
     -e ZAMMAD_AI_ON_EMAIL="${ZAMMAD_AI_ON_EMAIL:-0}" \
     zammad-railsserver \
@@ -449,7 +450,11 @@ autoreply_token = ensure_persistent_api_token(
 )
 
 # Zammad's ticket.agent is the minimum API permission for ticket/article/tag
-# access. Group rights restrict it to Support, without full/delete/overview.
+# access. Group rights restrict it to Support (read/create/change) and Users (read/change:
+# it only closes and annotates mail tickets there), without full/delete/overview.
+# Users holds the tickets that arrive by plain mail; without rights there the platform
+# could not close a handled mail ticket and the post-wachter escalated it every day
+# (17-12-2026, Beau M-E84F 1A).
 platform_user = User.find_or_initialize_by(login: 'prudai-platform')
 platform_user.email = 'prudai-platform@support.prudai.com'
 platform_user.firstname = 'Prudai'
@@ -459,12 +464,13 @@ platform_user.created_by_id ||= 1
 platform_user.updated_by_id = 1
 platform_user.password = SecureRandom.urlsafe_base64(32) if platform_user.new_record?
 platform_user.roles = [agent_role]
-platform_user.group_names_access_map = { support_group.name => %w[read create change] }
+platform_user.group_names_access_map = { support_group.name => %w[read create change], users_group.name => %w[read change] }
 apply_user_preferences(platform_user, locale: nl_locale.locale, theme: 'light', notification_matrix: service_notification_matrix)
 platform_user.save!
 raise 'prudai-platform must not hold admin permissions.' if platform_user.permissions?('admin')
-unless platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id] &&
-       !platform_user.group_access?(support_group, %w[full overview])
+unless platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id, users_group.id].sort &&
+       !platform_user.group_access?(support_group, %w[full overview]) &&
+       !platform_user.group_access?(users_group, %w[full overview create])
   raise 'prudai-platform inherits excessive group rights; narrow the Agent role before provisioning.'
 end
 platform_token = ensure_persistent_api_token(
@@ -477,21 +483,41 @@ platform_token = ensure_persistent_api_token(
 staff_emails = [bootstrap_admin_email].map(&:downcase).uniq
 staff_configured = []
 
-staff_emails.each do |email|
-  user = User.find_by(email: email)
-  next if user.nil?
+# Colleagues who answer support without being admin (17-12-2026, Beau M-E84F 1A): Agent role
+# with full rights on Users (mail tickets) and Support, set up by the same loop as the admin
+# staff. Only @prudai.com addresses: customers share the users table, so a typo must not turn a
+# customer into an agent. An account that holds Admin is never demoted through this list. A
+# colleague without a Zammad account yet is skipped and listed; the account appears at the
+# first SSO login and the next provisioning run sets the rights (docs/prudai-chat-rollout.md).
+support_agent_emails = ENV.fetch('ZAMMAD_SUPPORT_AGENT_EMAILS', '').split(',').map { |email| email.strip.downcase }.reject(&:empty?).uniq - staff_emails
+foreign_agent_emails = support_agent_emails.reject { |email| email.end_with?('@prudai.com') }
+raise "ZAMMAD_SUPPORT_AGENT_EMAILS accepts only @prudai.com addresses: #{foreign_agent_emails.join(', ')}" unless foreign_agent_emails.empty?
+support_agents_configured = []
+support_agents_skipped = []
 
-  user.roles = [admin_role, agent_role]
-  user.group_names_access_map = { users_group.name => 'full', support_group.name => 'full' }
-  apply_user_preferences(
-    user,
-    locale: nl_locale.locale,
-    theme: 'light',
-    notification_matrix: staff_notification_matrix
-  )
-  user.save!
+[
+  [staff_emails, [admin_role, agent_role], staff_configured, nil],
+  [support_agent_emails, [agent_role], support_agents_configured, support_agents_skipped]
+].each do |emails, roles, configured, skipped|
+  emails.each do |email|
+    user = User.find_by(email: email)
+    if user.nil? || (skipped && user.permissions?('admin'))
+      skipped&.push(email)
+      next
+    end
 
-  staff_configured << email
+    user.roles = roles
+    user.group_names_access_map = { users_group.name => 'full', support_group.name => 'full' }
+    apply_user_preferences(
+      user,
+      locale: nl_locale.locale,
+      theme: 'light',
+      notification_matrix: staff_notification_matrix
+    )
+    user.save!
+
+    configured << email
+  end
 end
 
 Setting.set('notification_sender', '"Prudai Support" <support@prudai.com>')
@@ -651,6 +677,8 @@ puts "__RESULT__#{JSON.generate(
   autoreply_email: autoreply_user.email,
   smtp_configured: smtp_configured,
   staff_configured: staff_configured,
+  support_agents_configured: support_agents_configured,
+  support_agents_skipped: support_agents_skipped,
   ticket_trigger_id: ticket_trigger.id,
   ticket_trigger_followup_id: ticket_trigger_followup.id,
   autoreply_trigger_id: autoreply_trigger.id,
