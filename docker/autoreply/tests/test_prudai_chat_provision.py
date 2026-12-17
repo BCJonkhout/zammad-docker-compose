@@ -184,13 +184,20 @@ def test_provisioning_secrets_permissions_and_runtime_contract(repo_root):
     assert '"ticket_id": "\\#{ticket.id}"' in script and '"article_id": "\\#{article.id}"' in script
     block = script.split("platform_user = User.find_or_initialize_by", 1)[1].split("staff_emails =", 1)[0]
     assert "platform_user.roles = [agent_role]" in block
-    assert "platform_user.group_names_access_map = { support_group.name => %w[read create change] }" in block
+    assert "platform_user.group_names_access_map = { support_group.name => %w[read create change], users_group.name => %w[read create change] }" in block
     assert "permissions: ['ticket.agent']" in block
     assert "if platform_user.permissions?('admin')" in block
-    assert "platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id]" in block
+    assert "platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id, users_group.id].sort" in block
     assert "!platform_user.group_access?(support_group, %w[full overview])" in block
+    assert "!platform_user.group_access?(users_group, %w[full overview])" in block
     assert "rotate: ENV.fetch('PRUDAI_PLATFORM_TOKEN_ROTATE', '') == '1'" in block
     assert 'platform_token_path = root / "secrets" / "prudai-platform.token"' in script
+    # Support colleagues (not admin): Agent role, Users + Support, env list passed into the container.
+    assert '-e ZAMMAD_SUPPORT_AGENT_EMAILS="${ZAMMAD_SUPPORT_AGENT_EMAILS:-}"' in script
+    agents = script.split("support_agent_emails = ENV.fetch", 1)[1].split("support_agents_configured << email", 1)[0]
+    assert "user.roles = [agent_role]" in agents and "admin_role" not in agents
+    assert "user.group_names_access_map = { users_group.name => 'full', support_group.name => 'full' }" in agents
+    assert "next if user.nil?" in agents
     assert 'sanitized.pop("platform_token", None)' in script
     assert 'os.chmod(platform_token_path, 0o600)' in script
     assert 'root = Path(os.environ["ROOT_DIR"])' in script

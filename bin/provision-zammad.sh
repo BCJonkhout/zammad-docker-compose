@@ -111,6 +111,7 @@ raw_output="$(
     -e ZAMMAD_BOOTSTRAP_ADMIN_EMAIL="${ZAMMAD_BOOTSTRAP_ADMIN_EMAIL}" \
     -e ZAMMAD_FQDN="${ZAMMAD_FQDN}" \
     -e ZAMMAD_SHARED_ORGANIZATION_IDS="${ZAMMAD_SHARED_ORGANIZATION_IDS:-}" \
+    -e ZAMMAD_SUPPORT_AGENT_EMAILS="${ZAMMAD_SUPPORT_AGENT_EMAILS:-}" \
     -e AUTOREPLY_TOKEN_ROTATE="${AUTOREPLY_TOKEN_ROTATE:-}" \
     -e ZAMMAD_AI_ON_EMAIL="${ZAMMAD_AI_ON_EMAIL:-0}" \
     zammad-railsserver \
@@ -449,7 +450,10 @@ autoreply_token = ensure_persistent_api_token(
 )
 
 # Zammad's ticket.agent is the minimum API permission for ticket/article/tag
-# access. Group rights restrict it to Support, without full/delete/overview.
+# access. Group rights restrict it to Support and Users, without full/delete/overview.
+# Users holds the tickets that arrive by plain mail; without rights there the platform
+# could not close a handled mail ticket and the post-wachter escalated it every day
+# (17-12-2026, Beau M-E84F 1A).
 platform_user = User.find_or_initialize_by(login: 'prudai-platform')
 platform_user.email = 'prudai-platform@support.prudai.com'
 platform_user.firstname = 'Prudai'
@@ -459,12 +463,13 @@ platform_user.created_by_id ||= 1
 platform_user.updated_by_id = 1
 platform_user.password = SecureRandom.urlsafe_base64(32) if platform_user.new_record?
 platform_user.roles = [agent_role]
-platform_user.group_names_access_map = { support_group.name => %w[read create change] }
+platform_user.group_names_access_map = { support_group.name => %w[read create change], users_group.name => %w[read create change] }
 apply_user_preferences(platform_user, locale: nl_locale.locale, theme: 'light', notification_matrix: service_notification_matrix)
 platform_user.save!
 raise 'prudai-platform must not hold admin permissions.' if platform_user.permissions?('admin')
-unless platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id] &&
-       !platform_user.group_access?(support_group, %w[full overview])
+unless platform_user.group_ids_access(%w[read create change overview]).sort == [support_group.id, users_group.id].sort &&
+       !platform_user.group_access?(support_group, %w[full overview]) &&
+       !platform_user.group_access?(users_group, %w[full overview])
   raise 'prudai-platform inherits excessive group rights; narrow the Agent role before provisioning.'
 end
 platform_token = ensure_persistent_api_token(
@@ -476,6 +481,21 @@ platform_token = ensure_persistent_api_token(
 
 staff_emails = [bootstrap_admin_email].map(&:downcase).uniq
 staff_configured = []
+
+# Colleagues who answer support without being admin (17-12-2026, Beau M-E84F 1A): Agent role
+# with full rights on Users (mail tickets) and Support. A colleague without a Zammad account yet
+# is skipped; the account appears at the first SSO login and the next provisioning run fixes it.
+support_agent_emails = ENV.fetch('ZAMMAD_SUPPORT_AGENT_EMAILS', '').split(',').map { |email| email.strip.downcase }.reject(&:empty?).uniq - staff_emails
+support_agents_configured = []
+support_agent_emails.each do |email|
+  user = User.find_by(email: email)
+  next if user.nil?
+
+  user.roles = [agent_role]
+  user.group_names_access_map = { users_group.name => 'full', support_group.name => 'full' }
+  user.save!
+  support_agents_configured << email
+end
 
 staff_emails.each do |email|
   user = User.find_by(email: email)
@@ -651,6 +671,7 @@ puts "__RESULT__#{JSON.generate(
   autoreply_email: autoreply_user.email,
   smtp_configured: smtp_configured,
   staff_configured: staff_configured,
+  support_agents_configured: support_agents_configured,
   ticket_trigger_id: ticket_trigger.id,
   ticket_trigger_followup_id: ticket_trigger_followup.id,
   autoreply_trigger_id: autoreply_trigger.id,
