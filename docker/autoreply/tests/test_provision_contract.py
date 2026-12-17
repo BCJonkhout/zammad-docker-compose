@@ -44,6 +44,19 @@ def test_shared_organization_allowlist_is_passed_into_the_runner(provision_scrip
     assert "organizations_unshared: organizations_unshared" in provision_script
 
 
+# --- Zammad 7.2: ai_provider_config no longer exists ------------------------
+
+
+def test_ai_provider_config_is_only_set_where_the_setting_still_exists(provision_script):
+    """Zammad 7.2 moved the provider into AI::ProviderConnection and destroyed the setting;
+    an unguarded Setting.set raised and aborted provisioning before the user rights (17-12-2026)."""
+    block = _block(provision_script, "Setting.set('ai_provider', true)", "Setting.set('ai_assistance_ticket_summary'")
+    assert "if Setting.exists?(name: 'ai_provider_config')" in block
+    guard = block.index("if Setting.exists?(name: 'ai_provider_config')")
+    assert block.index("Setting.set(\n    'ai_provider_config',") > guard
+    assert block.rstrip().endswith("end")
+
+
 # --- embedded Ruby must at least parse -------------------------------------
 
 
