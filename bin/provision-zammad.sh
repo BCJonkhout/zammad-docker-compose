@@ -328,17 +328,22 @@ Setting.set(
 )
 
 Setting.set('ai_provider', true)
-Setting.set(
-  'ai_provider_config',
-  {
-    'provider'   => 'custom_open_ai',
-    'url'        => 'http://litellm:4000/v1',
-    'token'      => litellm_master_key,
-    'model'      => 'gemini-support',
-    'ocr_active' => true,
-    'ocr_model'  => 'gemini-support'
-  }
-)
+# Zammad 7.2 moved the provider settings into AI::ProviderConnection (migration
+# 20260716120000 copies ai_provider_config over and destroys the setting). On 7.2.x the
+# connection already exists and is left alone; on an older Zammad the setting is still set.
+if Setting.exists?(name: 'ai_provider_config')
+  Setting.set(
+    'ai_provider_config',
+    {
+      'provider'   => 'custom_open_ai',
+      'url'        => 'http://litellm:4000/v1',
+      'token'      => litellm_master_key,
+      'model'      => 'gemini-support',
+      'ocr_active' => true,
+      'ocr_model'  => 'gemini-support'
+    }
+  )
+end
 Setting.set('ai_assistance_ticket_summary', true)
 Setting.set('ai_assistance_text_tools', true)
 
