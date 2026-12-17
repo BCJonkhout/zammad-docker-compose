@@ -11,10 +11,12 @@ een draaiboek voor een later geautoriseerd uitrolmoment.
   Agent-servicegebruiker met login `prudai-platform` en e-mail
   `prudai-platform@support.prudai.com`, token `secrets/prudai-platform.token`,
   webhook en trigger `Prudai-chat: antwoord naar de app`.
-- De servicegebruiker heeft uitsluitend Support-rechten `read/create/change`.
+- De servicegebruiker heeft rechten op Support (`read/create/change`) en op
+  Users (`read/change`; daar komen losse mailtickets binnen, die het platform
+  alleen sluit en van een notitie voorziet; besluit Beau 17-12-2026, M-E84F 1A).
   Het token heeft alleen `ticket.agent`. Zammad kent geen aparte machtiging
   voor alleen artikelen toevoegen: `change` is ook nodig. Geen Admin, andere
-  groepen, `full`, `delete` of KB-tokenrecht. Klant opzoeken/aanmaken kan in
+  groepen, `full`, `overview`, `delete`, `create` op Users of KB-tokenrecht. Klant opzoeken/aanmaken kan in
   `POST /api/v1/tickets` met `customer_id: "guess:<email>"`, zonder `admin.user`.
 - Webhook: POST `https://api.prudai.com/support/zammad/webhook`, TLS-verificatie
   aan, standaard Zammad-JSON met `ticket` en `article`. Zammad zet zijn native
@@ -42,6 +44,22 @@ een draaiboek voor een later geautoriseerd uitrolmoment.
   stoppen verwerking. Er wordt geen klantinhoud gelogd door deze guard.
 - Secret-output wordt uit het provisioningresultaat gefilterd. Tokenbestanden
   worden relatief aan de checkout geschreven, niet naar een vaste andere repo.
+
+## Supportcollega's in Zammad (Users + Support)
+
+`ZAMMAD_SUPPORT_AGENT_EMAILS` (komma-lijst, standaard leeg) maakt collega's die
+support beantwoorden Agent met `full` op Users en Support, zonder Admin, met
+dezelfde voorkeuren als de beheerder (nl, licht, meldingen). Alleen adressen op
+`@prudai.com`; een account met Admin wordt via deze lijst nooit teruggezet.
+
+1. Zet de variabele in OpenBao `kv/prod/zammad/app` en haal `.env` op met
+   `bao-fetch zammad` (`.env` wordt in zijn geheel vervangen; een handmatige
+   wijziging gaat verloren).
+2. De collega logt één keer in via SSO; daarmee ontstaat zijn Zammad-account.
+3. Draai `bin/provision-zammad.sh` (dit maakt `zammad-autoreply` opnieuw aan).
+   In de samenvatting staat hij onder `support_agents_configured`; staat hij onder
+   `support_agents_skipped`, dan was er nog geen account (stap 2) of heeft het
+   account Admin.
 
 ## Volgorde voor de latere productie-uitrol
 
