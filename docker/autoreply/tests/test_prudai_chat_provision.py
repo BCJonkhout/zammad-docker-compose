@@ -59,7 +59,7 @@ def ruby(repo_root, code):
 def selector(repo_root):
     return ruby(repo_root, """
 puts JSON.generate(PrudaiChat.reply_condition(
-  agent_sender_id: 1, system_sender_id: 3, email_type_id: 1,
+  agent_sender_id: 1, customer_sender_id: 2, system_sender_id: 3, email_type_id: 1,
   excluded_user_ids: [1, 90, 91, 92]))
 """)
 
@@ -110,8 +110,13 @@ BASE_EVENT = {
     ({"article.action": None}, False),
     ({"article.internal": True}, False),
     ({"article.sender_id": 3, "article.type_id": 1}, False),
-    ({"article.sender_id": 2, "article.type_id": 1, "article.from": "customer@example.test"}, False),
+    # The customer answers by e-mail: reported to platform-backend, which checks the sender itself.
+    ({"article.sender_id": 2, "article.type_id": 1, "article.from": "customer@example.test"}, True),
+    ({"article.sender_id": 2, "article.type_id": 1, "article.from": "customer@example.test", "article.internal": True}, False),
+    ({"article.sender_id": 2, "article.type_id": 1, "article.from": "customer@example.test", "ticket.tags": []}, False),
+    # The customer's own chat message (a note posted by platform-backend) never comes back.
     ({"article.sender_id": 2, "article.type_id": 5}, False),
+    ({"article.sender_id": 2, "article.type_id": 5, "article.from": "customer@example.test"}, False),
     ({"article.created_by_id": 90, "article.from": None}, False),
     ({"article.created_by_id": 91, "article.from": None}, False),
     ({"article.created_by_id": 92, "article.from": None}, False),
@@ -119,10 +124,11 @@ BASE_EVENT = {
     ({"article.from": "support@prudai.com", "article.type_id": 1}, False),
     ({"article.from": "no-reply@prudai.com", "article.type_id": 1}, False),
     ({"article.sender_id": 2, "article.type_id": 1, "article.from": '"Support" <SUPPORT@prudai.com>'}, False),
-    ({"article.sender_id": 2, "article.type_id": 1, "article.from": "staff@prudai.com.attacker.test"}, False),
-    ({"article.sender_id": 2, "article.type_id": 1, "article.from": "staff@evilprudai.com"}, False),
+    # A look-alike of a staff address is an outside sender, not staff: never through the staff branch.
+    ({"article.sender_id": 1, "article.created_by_id": 1, "article.type_id": 1, "article.from": "staff@prudai.com.attacker.test"}, False),
+    ({"article.sender_id": 1, "article.created_by_id": 1, "article.type_id": 1, "article.from": "staff@evilprudai.com"}, False),
 ])
-def test_only_public_staff_replies_match(selector, overrides, expected):
+def test_only_public_staff_replies_and_customer_mail_match(selector, overrides, expected):
     assert matches(selector, BASE_EVENT | overrides) is expected
 
 

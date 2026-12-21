@@ -123,6 +123,7 @@ require 'uri'
 # The matrix cannot filter on tags. Do not enable chat tickets unless the
 # persistent image extension is installed in this Rails process.
 raise 'Build and roll out the Prudai-chat Zammad image first.' unless defined?(PrudaiChat) && Transaction::Notification < PrudaiChat::AgentEmail && Ticket::PerformChanges::Action::NotificationEmail < PrudaiChat::AutomaticEmail
+raise 'Build and roll out the Zammad image with customer e-mail in PrudaiChat.reply_condition first.' unless PrudaiChat.method(:reply_condition).parameters.include?(%i[keyreq customer_sender_id])
 chat_endpoint = ENV.fetch('PRUDAI_CHAT_WEBHOOK_URL')
 chat_uri = URI.parse(chat_endpoint)
 raise 'PRUDAI_CHAT_WEBHOOK_URL must be HTTPS without credentials.' unless chat_uri.is_a?(URI::HTTPS) && chat_uri.host && !chat_uri.userinfo
@@ -649,7 +650,7 @@ chat_webhook.ssl_verify = true
 chat_webhook.customized_payload = true
 chat_webhook.custom_payload = %({\n  "ticket_id": "\#{ticket.id}",\n  "article_id": "\#{article.id}"\n})
 chat_webhook.bearer_token = ENV.fetch('PRUDAI_CHAT_WEBHOOK_BEARER_TOKEN')
-chat_webhook.note = 'Public staff replies to Prudai Support chat; platform-backend owns customer mail.'
+chat_webhook.note = 'Public staff replies and customer e-mail to Prudai Support chat; platform-backend owns customer mail.'
 chat_webhook.save!
 
 chat_trigger = Trigger.find_or_initialize_by(name: 'Prudai-chat: antwoord naar de app')
@@ -660,6 +661,7 @@ chat_trigger.created_by_id ||= 1
 chat_trigger.updated_by_id = 1
 chat_trigger.condition = PrudaiChat.reply_condition(
   agent_sender_id: Ticket::Article::Sender.find_by!(name: 'Agent').id,
+  customer_sender_id: Ticket::Article::Sender.find_by!(name: 'Customer').id,
   system_sender_id: Ticket::Article::Sender.find_by!(name: 'System').id,
   email_type_id: Ticket::Article::Type.find_by!(name: 'email').id,
   excluded_user_ids: [1, platform_user.id, autoreply_user.id, docs_sync_user.id]

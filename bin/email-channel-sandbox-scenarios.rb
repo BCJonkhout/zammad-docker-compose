@@ -14,6 +14,7 @@ ADDRESS = 'support@prudai.com'.freeze
 CUSTOMER = 'klant@example.org'.freeze
 AI_TRIGGER_NAMES = ['prudai ai first response on new tickets', 'prudai ai follow-up on customer messages'].freeze
 CHAT_EXCLUSION = { 'name' => 'ticket.tags', 'operator' => 'contains one not', 'value' => 'prudai-chat' }.freeze
+CHAT_TRIGGER = 'Prudai-chat: antwoord naar de app'.freeze
 
 def check(results, name, ok, detail = nil)
   results << { 'check' => name, 'ok' => ok ? true : false, 'detail' => detail }.compact
@@ -29,9 +30,9 @@ ensure
   UserInfo.current_user_id = 1 # the parser resets it
 end
 
-def mail(from:, subject:, body: 'Testbericht.', headers: {})
+def mail(from:, subject:, body: 'Testbericht.', headers: {}, to: ADDRESS)
   extra = headers.map { |k, v| "#{k}: #{v}\n" }.join
-  "From: #{from}\nTo: #{ADDRESS}\nSubject: #{subject}\nMessage-ID: <#{SecureRandom.hex(8)}@example.org>\n" \
+  "From: #{from}\nTo: #{to}\nSubject: #{subject}\nMessage-ID: <#{SecureRandom.hex(8)}@example.org>\n" \
     "Date: #{Time.zone.now.rfc2822}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\n#{extra}\n#{body}\n"
 end
 
@@ -101,6 +102,26 @@ when 'prep_f2'
   EmailAddress.where(email: ADDRESS).update_all(name: 'Pending rename')
   Group.where(name: 'Users').update_all(email_address_id: nil)
   check(results, 'prep_f2: pending rename + unbound Users', EmailAddress.find_by!(email: ADDRESS).name == 'Pending rename' && Group.find_by!(name: 'Users').email_address_id.nil?)
+
+when 'chatgroup'
+  # What provision-zammad.sh adds in production for the Prudai chat: group, tag, webhook, trigger.
+  Group.find_or_initialize_by(name: 'Support').update!(active: true, created_by_id: 1, updated_by_id: 1)
+  Tag::Item.find_or_create_by!(name: PrudaiChat::TAG)
+  chat_webhook = Webhook.find_or_initialize_by(name: CHAT_TRIGGER)
+  chat_webhook.update!(endpoint: 'http://127.0.0.1:9/chat', ssl_verify: false, active: true)
+  # The trigger as it runs since November: without the customer e-mail branch, which
+  # bin/update-chat-trigger.sh then adds (that script is what goes to production).
+  condition = PrudaiChat.reply_condition(
+    agent_sender_id: Ticket::Article::Sender.lookup(name: 'Agent').id, customer_sender_id: Ticket::Article::Sender.lookup(name: 'Customer').id,
+    system_sender_id: Ticket::Article::Sender.lookup(name: 'System').id, email_type_id: Ticket::Article::Type.lookup(name: 'email').id,
+    excluded_user_ids: [1]
+  )
+  condition['conditions'].last['conditions'].pop
+  Trigger.find_or_initialize_by(name: CHAT_TRIGGER).update!(
+    active: true, activator: 'action', execution_condition_mode: 'always', condition: condition,
+    perform: { 'notification.webhook' => { 'webhook_id' => chat_webhook.id } }
+  )
+  check(results, 'chat group, webhook and trigger present', Group.exists?(name: 'Support') && Trigger.exists?(name: CHAT_TRIGGER, active: true))
 
 when 'binding'
   # SANDBOX_EXPECT=unbound: Users has no e-mail address and its original signature;
@@ -217,6 +238,32 @@ when 'mail'
   system_after = Ticket::Article.where(ticket_id: portal.id, sender: Ticket::Article::Sender.lookup(name: 'System')).count
   check(results, '7+8 no notice for e-mail replies or internal notes', system_after == system_before, "delta=#{system_after - system_before}")
   check(results, '7 agent e-mail reply queued for sending', jobs_like('TicketArticleCommunicateEmailJob') == jobs_before + 1, "delta=#{jobs_like('TicketArticleCommunicateEmailJob') - jobs_before}")
+
+  # 9. A customer answers the conversation mail (support+g<token>@): own ticket in Support with
+  # the chat tag, one chat webhook, no AI, no mail by Zammad itself.
+  Delayed::Job.delete_all
+  chat_webhook_id = Webhook.find_by!(name: CHAT_TRIGGER).id
+  reply_to = 'support+gabcdefghij234567klmn@prudai.com'
+  mails_before = Ticket::Article.where(sender: Ticket::Article::Sender.lookup(name: 'System')).count
+  [['to', { to: "Prudai Support <#{reply_to}>" }], ['cc', { headers: { 'Cc' => reply_to } }]].each do |label, extra|
+    Delayed::Job.delete_all
+    answer, answer_article, = deliver(mail(from: "Test Klant <#{CUSTOMER}>", subject: 'Re: Je vraag aan Prudai Support', body: 'Dank, nog een vraag.', **extra))
+    check(results, "9 answer (#{label}) becomes a tagged ticket in Support", answer&.group&.name == 'Support' && answer.tag_list.include?(PrudaiChat::TAG), [answer&.group&.name, answer&.tag_list].inspect)
+    check(results, "9 answer (#{label}) is a public customer e-mail", answer_article&.sender&.name == 'Customer' && answer_article.type.name == 'email' && !answer_article.internal)
+    webhook_jobs = Delayed::Job.all.map { |job| job.handler.to_s }.select { |handler| handler.include?('TriggerWebhookJob') }
+    check(results, "9 answer (#{label}) fires exactly the chat webhook", webhook_jobs.size == 1 && Trigger.find_by!(name: CHAT_TRIGGER).perform.dig('notification.webhook', 'webhook_id').to_i == chat_webhook_id, "jobs=#{webhook_jobs.size}")
+
+    # The next answer by mail on that ticket (Zammad threads it) is reported too.
+    Delayed::Job.delete_all
+    again, = deliver(mail(from: CUSTOMER, subject: "Re: #{answer.subject_build('Je vraag aan Prudai Support')}", body: 'Nog iets.', **extra))
+    check(results, "9 second answer (#{label}) on the same ticket fires the webhook again", again&.id == answer.id && jobs_like('TriggerWebhookJob') == 1, "jobs=#{jobs_like('TriggerWebhookJob')}")
+  end
+  check(results, '9 Zammad itself mails nobody about answers', Ticket::Article.where(sender: Ticket::Article::Sender.lookup(name: 'System')).count == mails_before)
+
+  # 9b. An almost-address is ordinary support mail: Users, no tag, no chat webhook.
+  Delayed::Job.delete_all
+  plain, = deliver(mail(from: CUSTOMER, to: 'support+gkort@prudai.com', subject: 'Losse vraag'))
+  check(results, '9b other plus address stays an ordinary ticket', plain&.group&.name == 'Users' && plain.tag_list.empty? && jobs_like('TriggerWebhookJob').zero?, [plain&.group&.name, plain&.tag_list].inspect)
 
   Delayed::Job.delete_all # nothing in the sandbox may try to deliver anything
 end

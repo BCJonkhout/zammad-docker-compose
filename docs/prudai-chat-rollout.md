@@ -28,6 +28,8 @@ een draaiboek voor een later geautoriseerd uitrolmoment.
   uitgesloten. Daarnaast mag een e-mailartikel van een exact
   `@prudai.com`-adres door, ook als Zammad dat als Customer registreert.
   `support@prudai.com` en `no-reply@prudai.com` zijn in beide takken uitgesloten.
+  Sinds 21-12-2026 gaat ook elke openbare e-mail van de klant op een chat-ticket door
+  (zie "Antwoord per mail op het supportgesprek"); platform-backend beslist wat ermee gebeurt.
 - Alle bestaande `notification.email`-triggers en triggers naar de bestaande
   AI-webhook krijgen een AND-taguitsluiting; hun oude selectie blijft bestaan,
   ook bij expert-OR-selecties. De al uitgeschakelde standaardautoresponders
@@ -155,14 +157,40 @@ dezelfde voorkeuren als de beheerder (nl, licht, meldingen). Alleen adressen op
    chatvraag die LEO kan beantwoorden maakt geen ticket; escalatie maakt één
    Support-ticket; herhaalbericht blijft daarin; teammail komt alleen via
    Prudai; Outlook-antwoord gaat via webhook naar dezelfde chat en levert een
-   korte klantmail; interne notitie, System, support@, no-reply@ en externe
-   klantmail sturen geen staff-antwoordwebhook; geen Zammad-agentmail bij create,
+   korte klantmail; interne notitie, System, support@ en no-reply@ sturen
+   geen webhook, klantmail sinds 21-12-2026 wel (de backend beslist); geen Zammad-agentmail bij create,
    reply, mentions, eigenaarschap, reminders of escalatie; een gewoon support-
    mailticket behoudt zijn eerdere notificatie/AI-gedrag. Sluit het testticket.
    Controleer rechten met dit token: artikelen lezen/toevoegen en tags in
    Support toegestaan, tickets in andere groepen en admin-endpoints verboden.
    Rapporteer alleen aantallen/status. Volg de normale post-deploy-controle en
    geef daarna de locks vrij. CATO blijft open tot deze e2e is bewezen.
+
+## Antwoord per mail op het supportgesprek (21-12-2026, CATO a33c701a)
+
+platform-backend mailt het hele supportgesprek met antwoordadres `support+g<token>@prudai.com`.
+Twee mailfilters (`bin/provision-email-channel.sh`, sectie 3b: To en Cc) zetten een antwoord
+daarop in groep `Support` met tag `prudai-chat`. De chat-trigger meldt klantmail op een
+chat-ticket aan dezelfde webhook. De backend controleert de afzender, zet het antwoord in het
+gesprek en voegt het losse ticket samen met het ticket van het gesprek. Zammad mailt zelf niets.
+Zonder de schakelaar in de backend verandert er niets: die negeert klantmail dan zoals voorheen.
+
+Live zetten zonder nieuwe image of herstart, in een losse runner (nooit in de railsserver):
+
+```bash
+cd /root/zammad
+agent-bus claim zammad "chat-trigger en antwoordfilters" && \
+  docker compose run -d --rm --no-deps --name zammad-runner-chat --entrypoint sleep zammad-railsserver infinity
+ZAMMAD_RAILS_CONTAINER=zammad-runner-chat bin/update-chat-trigger.sh plan    # bewaar "before" voor de terugweg
+ZAMMAD_RAILS_CONTAINER=zammad-runner-chat bin/update-chat-trigger.sh apply
+ZAMMAD_RAILS_CONTAINER=zammad-runner-chat bin/provision-email-channel.sh plan
+ZAMMAD_RAILS_CONTAINER=zammad-runner-chat bin/provision-email-channel.sh apply
+docker stop zammad-runner-chat
+```
+
+`bin/provision-zammad.sh` weigert voortaan met een image waarin `PrudaiChat.reply_condition`
+nog geen `customer_sender_id` kent: bouw dan eerst de image. Terug: zet de twee filters
+`prudai antwoord per mail op supportgesprek` uit en de triggerselectie uit "before" terug.
 
 ## Backendvoorwaarden die maillekken voorkomen
 

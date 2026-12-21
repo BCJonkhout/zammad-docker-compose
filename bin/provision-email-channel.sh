@@ -102,6 +102,11 @@ CUSTOMER_TRIGGER = 'prudai notify customer on public agent reply'.freeze
 STAFF_TRIGGER    = 'prudai notify staff on customer email follow-up'.freeze
 SIGNATURE_NAME   = 'Prudai Support'.freeze
 BINDING_KEY      = 'prudai_previous_group_binding'.freeze
+CHAT_REPLY_FILTERS = {
+  'prudai antwoord per mail op supportgesprek'      => 'to',
+  'prudai antwoord per mail op supportgesprek (cc)' => 'cc',
+}.freeze
+CHAT_REPLY_ADDRESS = '(^|[^a-z0-9._%+-])support\+g[a-z2-7]{20}@prudai\.com($|[^a-z0-9.-])'.freeze
 
 @changes = []
 @guards  = {}
@@ -227,12 +232,20 @@ ActiveRecord::Base.transaction do
 
   # --- 2. Signature in house style ---------------------------------------------------------
   signature = Signature.find_or_initialize_by(name: SIGNATURE_NAME)
-  # Store what the sanitizer keeps, so a re-run compares like with like (idempotent).
-  # One pass reorders <a> attributes once more, the second pass is a fixpoint.
+  # Only write when it differs, so a re-run changes nothing. Zammad 7.2.3 stores the logo as an
+  # attachment (data: becomes cid:) and adds line breaks, so the text is compared without those
+  # and the note carries the checksum of the source (a new logo still counts as a change).
   sanitizer = HtmlSanitizer::Strict.new
-  signature.body = sanitizer.sanitize(sanitizer.sanitize(SIGNATURE))
+  wanted_signature = sanitizer.sanitize(sanitizer.sanitize(SIGNATURE))
+  comparable = lambda do |html|
+    sanitizer.sanitize(html.to_s).gsub(/src="(?:data|cid):[^"]*"/, 'src=""').gsub(/>\s+/, '>').gsub(/\s+</, '<')
+  end
+  signature_note = "Huisstijl uit prudai-huisstijl/signature/out/support.html (bin/provision-email-channel.sh, #{Digest::SHA256.hexdigest(SIGNATURE)[0, 12]})"
+  if signature.note != signature_note || comparable.call(signature.body) != comparable.call(wanted_signature)
+    signature.body = wanted_signature
+  end
   signature.active = true
-  signature.note = 'Huisstijl uit prudai-huisstijl/signature/out/support.html (bin/provision-email-channel.sh)'
+  signature.note = signature_note
   track("signature:#{SIGNATURE_NAME}", signature)
   # The sanitizer may rewrite the HTML on save; compare what is stored, not what we sent.
   stored_signature = signature.reload.body.to_s
@@ -271,6 +284,30 @@ ActiveRecord::Base.transaction do
     track("postmaster_filter:#{name}", filter)
   end
   guard('loop_filters_active', PostmasterFilter.where(channel: 'email', active: true, name: ['prudai ignore mail from own support address', 'prudai ignore ai escalation notices', 'prudai ignore chat team notices from info']).count == 3)
+
+  # --- 3b. A customer answers the conversation mail (platform-backend, CATO a33c701a) -----
+  # Reply address support+g<token>@prudai.com, token = 20 base32 characters
+  # (platform-backend app/services/support/supportMailAddress.ts). The answer becomes its own
+  # ticket in the chat group with the chat tag: the tag keeps the AI and Zammad's own customer
+  # mail away and fires the chat webhook. platform-backend checks who wrote it, puts it in the
+  # conversation and merges this ticket into the ticket of the conversation.
+  chat_group = Group.find_by(name: 'Support') # made by provision-zammad.sh
+  CHAT_REPLY_FILTERS.each do |name, header|
+    next if chat_group.nil?
+
+    filter = PostmasterFilter.find_or_initialize_by(name: name)
+    filter.channel = 'email'
+    filter.match = { header => { 'operator' => 'matches regex', 'value' => CHAT_REPLY_ADDRESS } }
+    filter.perform = {
+      'x-zammad-ticket-tags' => { 'operator' => 'add', 'value' => 'prudai-chat' },
+      'x-zammad-ticket-group_id' => { 'value' => chat_group.id.to_s },
+    }
+    filter.active = true
+    filter.note = 'Antwoord per mail op een supportgesprek (bin/provision-email-channel.sh)'
+    track("postmaster_filter:#{name}", filter)
+  end
+  guard('chat_reply_filters_active', PostmasterFilter.where(channel: 'email', active: true, name: CHAT_REPLY_FILTERS.keys).count == 2,
+        chat_group ? nil : 'group Support is missing: run bin/provision-zammad.sh first')
 
   # --- 4. AI autoreply article types (phase 1: not on e-mail) ----------------------------
   AI_TRIGGER_NAMES.each do |name|

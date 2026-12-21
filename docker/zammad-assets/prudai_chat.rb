@@ -19,7 +19,7 @@ module PrudaiChat
     { 'operator' => 'AND', 'conditions' => [normalized, exclusion] }
   end
 
-  def self.reply_condition(agent_sender_id:, system_sender_id:, email_type_id:, excluded_user_ids:)
+  def self.reply_condition(agent_sender_id:, customer_sender_id:, system_sender_id:, email_type_id:, excluded_user_ids:)
     {
       'operator' => 'AND',
       'conditions' => [
@@ -51,6 +51,15 @@ module PrudaiChat
                 { 'name' => 'article.type_id', 'operator' => 'is', 'value' => email_type_id },
                 { 'name' => 'article.from', 'operator' => 'matches regex',
                   'value' => %q{(?i)^(?:[^<>]*<)?(?!support@|no-reply@)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@prudai[.]com>?$} }
+              ]
+            },
+            # The customer answers the conversation by e-mail. platform-backend decides
+            # who wrote it and whether it goes into the conversation; this only reports it.
+            {
+              'operator' => 'AND',
+              'conditions' => [
+                { 'name' => 'article.sender_id', 'operator' => 'is', 'value' => customer_sender_id },
+                { 'name' => 'article.type_id', 'operator' => 'is', 'value' => email_type_id }
               ]
             }
           ]

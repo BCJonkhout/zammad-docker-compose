@@ -14,7 +14,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 suffix="${1:-$$}"
-image="${ZAMMAD_SANDBOX_IMAGE:-prudai/zammad-support:7.0.0-0042}"
+image="${ZAMMAD_SANDBOX_IMAGE:-prudai/zammad-support:7.2.3}"
+label="prudai.agent-task=${AGENT_TASK_ID:-handmatig}"
+# The initializer of THIS checkout, not the one baked into the image.
+initializer="${ROOT_DIR}/docker/zammad-assets/prudai_chat.rb:/opt/zammad/config/initializers/prudai_chat.rb:ro"
 pg="zammad-mailtest-pg-${suffix}"
 redis="zammad-mailtest-redis-${suffix}"
 rails="zammad-mailtest-rails-${suffix}"
@@ -22,14 +25,14 @@ zammad_env=(-e POSTGRESQL_HOST=127.0.0.1 -e POSTGRESQL_USER=zammad -e POSTGRESQL
             -e POSTGRESQL_DB=zammad_production -e POSTGRESQL_PORT=5432 -e REDIS_URL=redis://127.0.0.1:6379
             -e ELASTICSEARCH_ENABLED=false -e MEMCACHE_SERVERS=)
 
-docker run --rm -d --name "${pg}" --memory 1g --tmpfs /var/lib/postgresql/data:size=2g \
+docker run --rm -d --label "${label}" --name "${pg}" --memory 1g --tmpfs /var/lib/postgresql/data:size=2g \
   -e POSTGRES_USER=zammad -e POSTGRES_PASSWORD=zammad -e POSTGRES_DB=zammad_production postgres:17.9-alpine >/dev/null
-docker run --rm -d --name "${redis}" --memory 256m --network "container:${pg}" redis:8.6.1-alpine >/dev/null
+docker run --rm -d --label "${label}" --name "${redis}" --memory 256m --network "container:${pg}" redis:8.6.1-alpine >/dev/null
 sleep 5
 echo "init ${image} (takes a few minutes)..."
-docker run --rm --name "zammad-mailtest-init-${suffix}" --network "container:${pg}" "${zammad_env[@]}" \
+docker run --rm --label "${label}" -v "${initializer}" --name "zammad-mailtest-init-${suffix}" --network "container:${pg}" "${zammad_env[@]}" \
   -e POSTGRESQL_DB_CREATE=true "${image}" zammad-init >/dev/null 2>&1
-docker run --rm -d --name "${rails}" --memory 3g --network "container:${pg}" "${zammad_env[@]}" \
+docker run --rm -d --label "${label}" -v "${initializer}" --name "${rails}" --memory 3g --network "container:${pg}" "${zammad_env[@]}" \
   --entrypoint sleep "${image}" infinity >/dev/null
 
 scenario() {
@@ -65,6 +68,14 @@ scenario prep_f2
 provision apply >/dev/null || fail "apply after pending rename"
 scenario binding unbound
 scenario binding unbound
+# The answer-by-mail filters need the chat group; without it activate must refuse.
+if out="$(ZAMMAD_EMAIL_CHANNEL_GO="sandbox ${suffix}" provision activate)"; then fail "activate without chat group succeeded"; fi
+grep -q "failing guards: chat_reply_filters_active" <<<"${out}" && pass "activate without chat group refused" || fail "activate without chat group failed for another reason"
+scenario chatgroup
+chat_trigger() { ZAMMAD_RAILS_CONTAINER="${rails}" bash "${ROOT_DIR}/bin/update-chat-trigger.sh" "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["changed"])'; }
+[[ "$(chat_trigger plan)" == True && "$(chat_trigger apply)" == True && "$(chat_trigger apply)" == False ]] \
+  && pass "chat trigger gets the customer e-mail branch once" || fail "update-chat-trigger"
+provision apply >/dev/null || fail "apply after chat group"
 if out="$(provision activate)"; then fail "activate without go marker succeeded"; fi
 grep -q "activate refused, failing guards: go_marker" <<<"${out}" && pass "activate without go marker refused (go_marker only)" \
   || fail "activate failed for another reason: $(grep -m1 -i 'refused\|error' <<<"${out}")"
