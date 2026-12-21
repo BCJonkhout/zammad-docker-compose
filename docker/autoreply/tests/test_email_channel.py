@@ -209,6 +209,22 @@ def test_loop_filters_drop_own_mail(email_script):
     assert "'x-zammad-ignore' => { 'value' => 'true' }" in ruby
 
 
+def test_answer_to_conversation_mail_goes_to_the_chat_group(email_script):
+    """support+g<token>@ (platform-backend supportMailAddress.ts) becomes a tagged ticket in Support."""
+    ruby = _ruby(email_script)
+    pattern = re.search(r"CHAT_REPLY_ADDRESS = '([^']+)'", ruby).group(1).replace("\\\\", "\\")
+    token = "abcdefghij234567klmn"
+    for to in [f"support+g{token}@prudai.com", f"Prudai Support <support+g{token}@prudai.com>", f"a@x.nl, support+g{token}@prudai.com"]:
+        assert re.search(pattern, to), to
+    for to in ["support@prudai.com", "support+gkort@prudai.com", f"xsupport+g{token}@prudai.com",
+               f"support+g{token}@prudai.com.example", f"support+g{token}a@prudai.com"]:
+        assert not re.search(pattern, to), to
+    assert "=> 'to'," in ruby and "=> 'cc'," in ruby
+    assert "'x-zammad-ticket-tags' => { 'operator' => 'add', 'value' => 'prudai-chat' }" in ruby
+    assert "'x-zammad-ticket-group_id' => { 'value' => chat_group.id.to_s }" in ruby
+    assert "guard('chat_reply_filters_active'" in ruby
+
+
 def test_customer_notice_skips_email_articles_and_stays_internal(email_script):
     ruby = _ruby(email_script)
     block = ruby[ruby.index("name:      CUSTOMER_TRIGGER") : ruby.index("name:      STAFF_TRIGGER")]
